@@ -3,6 +3,7 @@ import SwiftUI
 /// The card with the window buttons, navigation and address that floats over the top of the page.
 struct PageToolbar: View {
     static let padding: CGFloat = 16
+    let isShown: Bool
     /// Whether to leave room for the window buttons at the start.
     let hasWindowButtons: Bool
 
@@ -10,6 +11,8 @@ struct PageToolbar: View {
     @AppStorage(SettingsKey.searchEngine) private var engine = SearchEngine.default
     @AppStorage(SettingsKey.customSearchTemplate) private var customTemplate = ""
     @State private var text = ""
+    @State private var hasArrived = Motion.isReduced
+    @State private var isAtRest = Motion.isReduced
 
     private var provider: SearchProvider { SearchProvider(engine: engine, customTemplate: customTemplate) }
 
@@ -26,15 +29,20 @@ struct PageToolbar: View {
             .controlCapsule()
 
             Group {
-                if browser.isEditingAddress {
-                    AddressField(text: $text) { if let action { browser.open(action) } }
+                // On the start page too, shown or not, so that typing there needs no change of field.
+                if browser.isEditingAddress || tab.isEmpty {
+                    AddressField(text: $text, isAtRest: isAtRest) { if let action { browser.open(action) } }
                         .overlay(alignment: .top) {
-                            if let action {
+                            if let action, hasArrived { // the panel comes out of the field
                                 SuggestionPanel(action: action, text: text, engine: provider.displayName) { browser.open(action) }
                                     .padding(.horizontal, -10)
                                     .offset(y: Metrics.controlHeight + 8)
+                                    .transition(.asymmetric(
+                                        insertion: .modifier(active: PanelScale(x: 0.96, y: 0.9, opacity: 0), identity: PanelScale()),
+                                        removal: .modifier(active: PanelScale(x: 0.98, y: 0.98, opacity: 0), identity: PanelScale())))
                             }
                         }
+                        .animation(action != nil && hasArrived ? Motion.suggestionsIn : Motion.suggestionsOut, value: action != nil && hasArrived)
                 } else {
                     address(tab)
                 }
@@ -64,6 +72,17 @@ struct PageToolbar: View {
         }
         .foregroundStyle(Color.frameText)
         .font(.system(size: 13))
+        .task(id: isShown) {
+            hasArrived = isShown && Motion.isReduced
+            isAtRest = hasArrived
+            guard isShown, !Motion.isReduced else { return }
+            try? await Task.sleep(for: .seconds(Motion.toolbarArrival))
+            guard !Task.isCancelled else { return }
+            hasArrived = true
+            try? await Task.sleep(for: .seconds(Motion.toolbarRest - Motion.toolbarArrival))
+            guard !Task.isCancelled else { return }
+            isAtRest = true
+        }
     }
 
     /// Centred until it is edited, with Reload at its end.
@@ -113,12 +132,31 @@ struct PageToolbar: View {
     }
 }
 
+/// Grows out of the bottom of the address field. The panel is drawn offset, so it is scaled about
+/// where it shows rather than where it is laid out.
+private struct PanelScale: ViewModifier {
+    var x: CGFloat = 1
+    var y: CGFloat = 1
+    var opacity: Double = 1
+
+    func body(content: Content) -> some View {
+        content
+            .visualEffect { [x, y] effect, geometry in
+                effect.scaleEffect(
+                    x: x, y: y,
+                    anchor: UnitPoint(x: 0.5, y: geometry.size.height > 0 ? (Metrics.controlHeight + 8) / geometry.size.height : 0))
+            }
+            .opacity(opacity)
+    }
+}
+
 /// What pressing Return will do.
 private struct SuggestionPanel: View {
     let action: AddressAction
     let text: String
     let engine: String
     let open: () -> Void
+    @State private var isShown = false
 
     var body: some View {
         Button(action: open) {
@@ -141,6 +179,9 @@ private struct SuggestionPanel: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .offset(y: isShown || Motion.isReduced ? 0 : 5)
+        .opacity(isShown || Motion.isReduced ? 1 : 0)
+        .onAppear { withAnimation(Motion.suggestionRow(0)) { isShown = true } }
         .padding(6)
         .floating(.framePanel, radius: 16, border: 0.1)
         .compositingGroup()
@@ -160,11 +201,11 @@ private struct SuggestionPanel: View {
 private struct AddressField: View {
     @Environment(BrowserModel.self) private var browser
     @Binding var text: String
+    let isAtRest: Bool
     let submit: () -> Void
     @State private var selection: TextSelection?
+    @State private var hasRing = false
     @FocusState private var isFocused: Bool
-    /// Whether the text so far was typed on the start page.
-    @State private var continuesTyping = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -175,6 +216,16 @@ private struct AddressField: View {
                 .focused($isFocused)
                 .onSubmit(submit)
                 .onExitCommand { browser.isEditingAddress = false }
+                // AppKit's field lags behind a moving toolbar, so its text is drawn here until then.
+                .opacity(isAtRest ? 1 : 0)
+                .overlay(alignment: .leading) {
+                    if !isAtRest {
+                        Text(text.isEmpty ? "Search or enter address" : text)
+                            .foregroundStyle(text.isEmpty ? Color.frameSecondary : .frameText)
+                            .lineLimit(1)
+                            .accessibilityHidden(true)
+                    }
+                }
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark")
@@ -193,37 +244,44 @@ private struct AddressField: View {
         .padding(.trailing, 6)
         .frame(height: Metrics.controlHeight)
         .background(Color.overlay(0.1, light: 0.05), in: .capsule(style: .circular))
-        .overlay { Capsule(style: .circular).strokeBorder(Color.accentColor).allowsHitTesting(false) }
-        .overlay { Capsule(style: .circular).inset(by: -1.5).stroke(Color.accentColor.opacity(0.3), lineWidth: 3).allowsHitTesting(false) }
-        .onAppear(perform: begin)
+        .overlay { Capsule(style: .circular).strokeBorder(Color.overlay(0.09, light: 0.07)).allowsHitTesting(false) }
+        .overlay { Capsule(style: .circular).strokeBorder(Color.accentColor).opacity(hasRing ? 1 : 0).allowsHitTesting(false) }
+        .overlay {
+            // Widens from the field's edge.
+            Capsule(style: .circular).inset(by: hasRing ? -1.5 : 0)
+                .stroke(Color.accentColor.opacity(0.3), lineWidth: hasRing ? 3 : 0)
+                .opacity(hasRing ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .onAppear {
+            begin()
+            withAnimation(Motion.ring) { hasRing = browser.isEditingAddress }
+        }
         .onChange(of: browser.addressFocusRequest) { begin() }
         .onChange(of: browser.selectedTab.id) { begin() }
+        .onChange(of: browser.isEditingAddress) { _, isEditing in
+            withAnimation(Motion.ring) { hasRing = isEditing }
+            // Back to the start page, ready for typing again.
+            if !isEditing { begin() }
+        }
+        .onChange(of: text) { _, text in
+            // The start page: typing is all it takes.
+            if !text.isEmpty, !browser.isEditingAddress { browser.isEditingAddress = true }
+        }
         .onChange(of: isFocused) { wasFocused, isFocused in
             // Clicking into the page ends editing.
             if wasFocused, !isFocused { browser.isEditingAddress = false }
-            // Taking focus selects everything, which the next key would replace.
-            if isFocused, continuesTyping { moveToEnd() }
         }
     }
 
     private func begin() {
         let tab = browser.selectedTab
-        if let typed = browser.takeTypedAddress() {
-            // More keys may arrive at the start page before this field has the focus.
-            text = continuesTyping ? text + typed : typed
-            continuesTyping = true
-        } else {
-            text = (tab.loadError?.url ?? tab.url)?.absoluteString ?? ""
-            continuesTyping = false
-        }
+        text = (tab.loadError?.url ?? tab.url)?.absoluteString ?? ""
         // Deferred: right after the toolbar or tab appears, the field isn't ready to take focus.
         Task {
+            guard browser.isEditingAddress || browser.selectedTab.isEmpty else { return }
             isFocused = true
-            if continuesTyping { moveToEnd() } else { selection = TextSelection(range: text.startIndex..<text.endIndex) }
+            if !text.isEmpty { selection = TextSelection(range: text.startIndex..<text.endIndex) }
         }
-    }
-
-    private func moveToEnd() {
-        Task { selection = TextSelection(insertionPoint: text.endIndex) }
     }
 }

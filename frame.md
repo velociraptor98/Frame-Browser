@@ -44,11 +44,11 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 **Chosen direction:** Minimal + vertical tab rail, with privacy-first defaults (blocking and link cleaning on; normal cookies kept, so people stay signed in)
 
 ### UI notes
-- `Design/frame.html` is the reference; its sizes and colours are in `Frame/UI/Style.swift`. It is dark only, so the light colours are Frame's own counterparts
-- Not built yet from the design: favourites (start page and pinned tabs), search suggestions, history and open tabs in the address list, the privacy report (the shield turns blocking off for a site)
-- The tab rail is a 56 pt rounded panel with a 40 pt button per tab. Hovering one shows its close button beside the icon, with equal gaps, and a card: title, address, copy link, duplicate, close others. Right-click has more
+- `Design` holds the reference (`frame.html`, images of the tab preview, and `animations.html` for how things move, which is in `Frame/UI/Motion.swift` and off with Reduce Motion); its sizes and colours are in `Frame/UI/Style.swift`. It is dark only, so the light colours are Frame's own counterparts
+- Not built yet from the design: favourites (start page and pinned tabs), search suggestions, history and open tabs in the address list, the privacy report (the shield turns blocking off for a site), and in the tab preview Add Bookmark and Mute (WebKit has no public way to mute a page)
+- The tab rail is a 56 pt rounded panel with a 40 pt button per tab. Hovering one shows its close button beside the icon, with equal gaps, and, after half a second, a preview with an arrow to the tab: title, address, copy link. Duplicate and Close Others are in the right-click menu
 - The toolbar, window buttons included, is a card that floats over the page when the pointer reaches the top edge; ⌘L shows it too. The page never moves
-- An empty tab shows the start page. Typing there continues in the toolbar's address field
+- An empty tab shows the start page. Typing there goes to the toolbar's address field, which has the keyboard all along and appears around what is typed. Moving the keyboard between two fields lost keys
 
 ---
 
@@ -125,7 +125,7 @@ Frame.app
 - **Minimum macOS:** 15.4 (built-in HTTPS-first policy; `WKWebExtension` available later)
 - **Web view:** `WKWebView` wrapper, not SwiftUI's `WebView` (no pop-up or page-zoom hooks found)
 - **Shortcuts:** menu items are never disabled, and Frame's own shortcuts reach the menu before the page (a stale menu or an empty page otherwise swallows them)
-- **Window:** an empty system toolbar shapes the window and makes the title bar tall enough to hold the buttons where Frame's toolbar has them. They are the system's own, moved there, and parked outside the window (not hidden or transparent, which would disable Close and Minimize; moved at once, without animation) while the toolbar is away. macOS puts them back when it lays out the title bar, so they are checked again afterwards. It also treats the top of the window as a place to drag it by, so `isMovable` is off while the pointer is on a tab or the page up there
+- **Window:** an empty system toolbar shapes the window and makes the title bar tall enough to hold the buttons where Frame's toolbar has them. They are the system's own, moved there, and parked outside the window (not hidden or transparent, which would disable Close and Minimize; moved at once, without animation, once the sliding toolbar has reached them) while the toolbar is away. macOS puts them back when it lays out the title bar, so they are checked again afterwards. It also treats the top of the window as a place to drag it by, so `isMovable` is off while the pointer is on a tab or the page up there
 - **Sidebar:** drawn by Frame. A sidebar `List` can't be given the design's sizes, ignores clicks in the outer part of a row, and keeps closed tabs around
 - **HTTPS only:** WebKit upgrades page loads without fallback, a content rule blocks every `http:`/`ws:` request, and App Transport Security has no exceptions. Each layer alone misses cases (ATS allows localhost and IP addresses). No bypass, so `http://localhost` doesn't open
 - **Blocking:** pages wait for the rules, so nothing loads unfiltered. Raise `FilterConverter.version` when its output changes, or cached rules are reused. Compiling proves nothing: one exception that is too broad turns everything off, so tests check a real page

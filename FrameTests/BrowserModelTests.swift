@@ -13,16 +13,6 @@ struct BrowserModelTests {
         #expect(browser.selectedTab.isEmpty)
     }
 
-    @Test func textTypedOnTheStartPageIsTakenOverOnce() {
-        let browser = BrowserModel()
-        browser.editAddress(typed: "a")
-        #expect(browser.isEditingAddress)
-        #expect(browser.takeTypedAddress() == "a")
-        #expect(browser.takeTypedAddress() == nil)
-        browser.editAddress()
-        #expect(browser.takeTypedAddress() == nil)
-    }
-
     @Test func closingSelectsANeighbour() {
         let browser = BrowserModel()
         browser.newTab(); browser.newTab()

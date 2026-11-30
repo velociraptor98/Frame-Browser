@@ -34,7 +34,8 @@ struct WindowChrome: NSViewRepresentable {
         private var showsButtons = true
         /// While not shown, the buttons wait outside the window, so the page gets the clicks. Hiding
         /// them, or making them transparent, would turn off Close and Minimize in the menus as well.
-        private var areParked: Bool { !showsButtons }
+        private var areParked = false
+        private var arrival: Task<Void, Never>?
         private var position = CGPoint.zero
         /// In full screen macOS shows the buttons itself, along with the menu bar.
         private var isFullScreen = false
@@ -70,6 +71,7 @@ struct WindowChrome: NSViewRepresentable {
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didResizeNotification, object: window)
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didUpdateNotification, object: window)
             isFullScreen = window.styleMask.contains(.fullScreen)
+            areParked = !showsButtons
             placeButtons()
         }
 
@@ -80,7 +82,19 @@ struct WindowChrome: NSViewRepresentable {
             }
             guard showsButtons != self.showsButtons else { return }
             self.showsButtons = showsButtons
-            placeButtons()
+            arrival?.cancel()
+            guard showsButtons, Motion.buttonsDelay > 0 else {
+                areParked = !showsButtons
+                placeButtons()
+                return
+            }
+            // The buttons don't slide, so they wait for the toolbar that does.
+            arrival = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Motion.buttonsDelay))
+                guard let self, !Task.isCancelled else { return }
+                areParked = false
+                placeButtons()
+            }
         }
 
         /// Cheap when there is nothing to do: this runs after every event.
@@ -135,6 +149,7 @@ struct WindowChrome: NSViewRepresentable {
 
         @objc private func didExitFullScreen() {
             isFullScreen = false
+            areParked = !showsButtons
             placeButtons()
             fullScreenChanged(false)
         }

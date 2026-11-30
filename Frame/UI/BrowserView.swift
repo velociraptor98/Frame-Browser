@@ -49,22 +49,25 @@ struct BrowserView: View {
             if isEditing { hover.dismiss() } else { focusPage() }
         }
         .onChange(of: browser.tabs.map(\.id)) { _, open in hover.keepOnly(open) }
+        .onChange(of: tab.isEmpty) { _, isEmpty in
+            // The start page's tab has begun to load something.
+            if !isEmpty, !browser.isEditingAddress { focusPage() }
+        }
         .onChange(of: tab.id) {
             if !browser.isEditingAddress { focusPage() }
         }
     }
 
     private var toolbar: some View {
-        ZStack(alignment: .top) {
-            if showsToolbar {
-                PageToolbar(hasWindowButtons: !isFullScreen)
-                    .onHover { isPointerOverToolbar = $0 }
-                    .onDisappear { isPointerOverToolbar = false }
-                    .padding(Metrics.toolbarInset)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.smooth(duration: 0.22), value: showsToolbar)
+        // Always there, because its address field has the keyboard while the start page shows.
+        PageToolbar(isShown: showsToolbar, hasWindowButtons: !isFullScreen)
+            .onHover { isPointerOverToolbar = $0 }
+            .padding(Metrics.toolbarInset)
+            .offset(y: showsToolbar ? 0 : -Motion.toolbarSlide)
+            .opacity(showsToolbar ? 1 : 0)
+            .allowsHitTesting(showsToolbar)
+            .accessibilityHidden(!showsToolbar && !tab.isEmpty)
+            .animation(showsToolbar ? Motion.toolbarIn : Motion.toolbarOut, value: showsToolbar)
     }
 
     /// The whole top edge of the window: reaching it counts as reaching the top.
@@ -81,12 +84,15 @@ struct BrowserView: View {
         let shape = RoundedRectangle(cornerRadius: Metrics.pageRadius, style: .circular)
         return ZStack {
             WebView(tab: tab, onPointerMove: pointerMoved)
-            if tab.isEmpty { StartView() }
-            if let error = tab.loadError { ErrorView(error: error) { tab.reload() } }
+            Group {
+                if tab.isEmpty { StartView().transition(.opacity) }
+                if let error = tab.loadError { ErrorView(error: error) { tab.reload() }.transition(.opacity) }
+            }
+            .animation(Motion.ease(Motion.pageFade), value: tab.id)
             // Draws attention to the toolbar; clicks go through, which ends editing.
             Color.frameDim.opacity(browser.isEditingAddress ? 1 : 0).allowsHitTesting(false)
         }
-        .animation(.smooth(duration: 0.22), value: browser.isEditingAddress)
+        .animation(Motion.ring, value: browser.isEditingAddress)
         .background(Color.framePage)
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.overlay(0.07)).allowsHitTesting(false) }
@@ -95,18 +101,19 @@ struct BrowserView: View {
     private var hoverCard: some View {
         GeometryReader { geometry in
             let origin = geometry.frame(in: .global).origin
-            if let tab = browser.tabs.first(where: { $0.id == hover.tabID }), let frame = hover.frames[tab.id] {
-                TabHoverCard(tab: tab, hover: hover, gap: Metrics.pageX - frame.maxX)
-                    .fixedSize()
-                    .modifier(KeepInside(top: frame.minY - origin.y, available: geometry.size.height))
-                    .offset(x: frame.maxX - origin.x)
-                    .transition(.opacity)
+            if let tab = browser.tabs.first(where: { $0.id == hover.tabID }), let icon = hover.frames[tab.id] {
+                TabHoverPopover(
+                    tab: tab, hover: hover, icon: icon.offsetBy(dx: -origin.x, dy: -origin.y),
+                    available: geometry.size.height)
+                .transition(.asymmetric(
+                    insertion: .identity, // it makes its own entrance, out of its arrow
+                    removal: .scale(scale: 0.97, anchor: .leading).combined(with: .opacity)))
             }
         }
-        .animation(.easeOut(duration: 0.12), value: hover.tabID)
+        .animation(Motion.previewOut, value: hover.tabID == nil)
     }
 
-    /// Returns the keyboard to the page. The start page takes it by itself.
+    /// Returns the keyboard to the page. On the start page the address field has it.
     private func focusPage() {
         guard !tab.isEmpty else { return }
         // After SwiftUI has put the selected tab's web view in the window.
@@ -121,19 +128,6 @@ struct BrowserView: View {
         case .some(let y) where y <= Metrics.toolbarInset + Metrics.toolbarHeight + 12: break
         default: isPointerAtTop = false
         }
-    }
-}
-
-/// Moves a view down to `top`, but never past the bottom of the window.
-private struct KeepInside: ViewModifier {
-    let top: CGFloat
-    let available: CGFloat
-    @State private var height: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .offset(y: max(8, min(top, available - height - 8)))
     }
 }
 

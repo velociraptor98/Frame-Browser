@@ -3,12 +3,12 @@ import SwiftUI
 /// What an empty tab shows.
 struct StartView: View {
     @Environment(BrowserModel.self) private var browser
-    @State private var text = ""
-    @FocusState private var isFocused: Bool
+    @State private var hasArrived = Motion.isReduced
 
     var body: some View {
         ZStack {
-            StartBackground()
+            StartBackground(hasArrived: hasArrived)
+                .onTapGesture { browser.isEditingAddress = false }
             VStack(spacing: 40) {
                 HStack(spacing: 12) {
                     FrameLogo()
@@ -16,51 +16,41 @@ struct StartView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Frame")
+                .modifier(Rise(hasArrived: hasArrived))
                 searchField
+                    .modifier(Rise(hasArrived: hasArrived, delay: 0.06))
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 40)
             .padding(.bottom, 60)
         }
         .foregroundStyle(Color.frameText)
+        .onAppear { hasArrived = true }
     }
 
-    /// Typing here continues in the toolbar, where the suggestion is.
+    /// Looks like the place to type, and any typing does go to the address, but through the
+    /// toolbar's own field: moving the keyboard from one field to another loses keys.
     private var searchField: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.frameSecondary)
-            TextField("Search or enter address", text: $text, prompt: Text("Search or enter address").foregroundStyle(Color.frameSecondary))
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-                .focused($isFocused)
-            HStack(spacing: 4) {
-                KeyCap("⌘")
-                KeyCap("L")
+        Button { browser.editAddress() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
+                Text("Search or enter address").frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 4) {
+                    KeyCap("⌘")
+                    KeyCap("L")
+                }
+                .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
+            .foregroundStyle(Color.frameSecondary)
+            .font(.system(size: 16))
+            .padding(.leading, 20)
+            .padding(.trailing, 12)
+            .frame(height: 54)
+            .floating(.framePill, radius: 27)
+            .shadow(color: .black.opacity(0.3), radius: 15, y: 10)
+            .contentShape(.capsule(style: .circular))
         }
-        .font(.system(size: 16))
-        .padding(.leading, 20)
-        .padding(.trailing, 12)
-        .frame(height: 54)
-        .floating(.framePill, radius: 27)
-        .shadow(color: .black.opacity(0.3), radius: 15, y: 10)
-        .contentShape(.capsule(style: .circular))
-        .simultaneousGesture(TapGesture().onEnded { browser.editAddress() })
-        .onChange(of: text) { _, typed in
-            guard !typed.isEmpty else { return }
-            browser.editAddress(typed: typed)
-            text = ""
-        }
-        .onAppear(perform: focus)
-        .onChange(of: browser.selectedTab.id) { focus() }
-        .onChange(of: browser.isEditingAddress) { focus() }
-    }
-
-    /// Ready for typing whenever the toolbar isn't.
-    private func focus() {
-        guard !browser.isEditingAddress else { return }
-        Task { isFocused = !browser.isEditingAddress }
+        .buttonStyle(.plain)
     }
 }
 
@@ -94,12 +84,72 @@ private struct KeyCap: View {
     }
 }
 
-/// Frames within frames, over a glow in the accent colour.
+/// Fades in while moving up into place.
+private struct Rise: ViewModifier {
+    let hasArrived: Bool
+    var delay = 0.0
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(hasArrived ? 1 : 0.98)
+            .offset(y: hasArrived ? 0 : 12)
+            .opacity(hasArrived ? 1 : 0)
+            .animation(Motion.rise(delay: delay), value: hasArrived)
+    }
+}
+
+/// Frames within frames, which settle one after the other, over a glow in the accent colour.
 private struct StartBackground: View {
+    let hasArrived: Bool
     @Environment(\.colorScheme) private var scheme
+
+    private struct Ring: Identifiable {
+        let id: Int
+        let size: CGSize
+        let radius: Double
+        let opacity: Double
+    }
 
     var body: some View {
         let isDark = scheme == .dark
+        GeometryReader { geometry in
+            let rings = Self.rings(for: geometry.size)
+            ZStack {
+                glow(isDark: isDark)
+                ForEach(rings) { ring in
+                    RoundedRectangle(cornerRadius: ring.radius, style: .circular)
+                        .strokeBorder((isDark ? Color.white : .black).opacity(ring.opacity))
+                        .frame(width: ring.size.width, height: ring.size.height)
+                        .scaleEffect(hasArrived ? 1 : 1.06)
+                        .opacity(hasArrived ? 1 : 0)
+                        .animation(Motion.frame(rings.count - 1 - ring.id), value: hasArrived) // the outermost first
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .allowsHitTesting(false) // clipping doesn't stop the larger rings from catching clicks
+        }
+        .background(Color.framePage)
+        .contentShape(.rect)
+        .accessibilityHidden(true)
+    }
+
+    /// From the inside out, each 1.19 times the one before and a little clearer. The design has nine;
+    /// larger windows get more, until they would be out of sight.
+    private static func rings(for size: CGSize) -> [Ring] {
+        var rings: [Ring] = []
+        var frame = CGSize(width: 384, height: 246)
+        var radius = 17.0, opacity = 0.042
+        while (frame.width < size.width * 1.2 || frame.height < size.height * 1.2) && rings.count < 30 {
+            rings.append(Ring(id: rings.count, size: frame, radius: radius, opacity: opacity))
+            frame = CGSize(width: frame.width * 1.1915, height: frame.height * 1.1915)
+            radius *= 1.18
+            opacity = min(opacity + 0.011, 0.13)
+        }
+        return rings
+    }
+
+    private func glow(isDark: Bool) -> some View {
         Canvas { context, size in
             func glow(x: Double, y: Double, width: Double, height: Double, opacity: Double) {
                 var context = context
@@ -113,24 +163,6 @@ private struct StartBackground: View {
             }
             glow(x: 0.5, y: 0.38, width: 0.6, height: 0.55, opacity: isDark ? 0.28 : 0.16)
             glow(x: 0.78, y: 0.85, width: 0.4, height: 0.4, opacity: isDark ? 0.12 : 0.07)
-
-            // Each frame is 1.19 times the one inside it, and a little clearer. The design has nine;
-            // larger windows get more, until they would be out of sight.
-            var frame = CGSize(width: 384, height: 246)
-            var radius = 17.0, opacity = 0.042
-            while frame.width < size.width * 1.2 || frame.height < size.height * 1.2 {
-                let rect = CGRect(
-                    x: (size.width - frame.width) / 2, y: (size.height - frame.height) / 2,
-                    width: frame.width, height: frame.height)
-                context.stroke(
-                    RoundedRectangle(cornerRadius: radius, style: .circular).path(in: rect),
-                    with: .color((isDark ? Color.white : .black).opacity(opacity)))
-                frame = CGSize(width: frame.width * 1.1915, height: frame.height * 1.1915)
-                radius *= 1.18
-                opacity = min(opacity + 0.011, 0.13)
-            }
         }
-        .background(Color.framePage)
-        .accessibilityHidden(true)
     }
 }

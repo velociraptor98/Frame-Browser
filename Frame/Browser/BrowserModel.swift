@@ -13,8 +13,6 @@ final class BrowserModel {
     var isEditingAddress = false
     /// Bumped on every ⌘L so the field refocuses and reselects even when already open.
     private(set) var addressFocusRequest = 0
-    /// Text typed on the start page, which the address field takes over.
-    @ObservationIgnored private var typedAddress: String?
 
     init() {
         let tab = BrowserTab()
@@ -25,17 +23,9 @@ final class BrowserModel {
 
     // MARK: Address
 
-    /// - Parameter typed: what the field starts with, instead of the current address. Adds up until
-    ///   the field has taken it.
-    func editAddress(typed: String? = nil) {
-        if let typed { typedAddress = (typedAddress ?? "") + typed }
+    func editAddress() {
         isEditingAddress = true
         addressFocusRequest += 1
-    }
-
-    func takeTypedAddress() -> String? {
-        defer { typedAddress = nil }
-        return typedAddress
     }
 
     func open(_ action: AddressAction) {

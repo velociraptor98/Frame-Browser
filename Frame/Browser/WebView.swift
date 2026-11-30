@@ -23,6 +23,12 @@ final class WebContainerView: NSView {
 
     func show(_ webView: WKWebView) {
         guard webView !== current || webView.superview !== self else { return }
+        if current != nil, !Motion.isReduced {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = Motion.pageFade
+            layer?.add(fade, forKey: "switch")
+        }
         current?.removeFromSuperview()
         webView.frame = bounds
         webView.autoresizingMask = [.width, .height]
@@ -32,6 +38,7 @@ final class WebContainerView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        wantsLayer = true
         // Added once: `.inVisibleRect` keeps it in step with the view, and re-creating it on layout
         // would send a burst of exit and enter events.
         addTrackingArea(NSTrackingArea(

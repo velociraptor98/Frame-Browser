@@ -8,6 +8,11 @@ struct TabRail: View {
     @Environment(BrowserModel.self) private var browser
     let hover: TabHover
     @State private var drag: TabDrag?
+    /// Where the highlight is: the selected tab's place, or on its way there.
+    @State private var highlightY: CGFloat = 0
+
+    private static let step = TabRow.side + TabRow.spacing
+    private var selectedIndex: Int { browser.tabs.firstIndex { $0 === browser.selectedTab } ?? 0 }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -21,10 +26,22 @@ struct TabRail: View {
                                 .simultaneousGesture(reorder(tab))
                         }
                     }
+                    .background(alignment: .top) {
+                        RoundedRectangle(cornerRadius: 10, style: .circular)
+                            .fill(Color.overlay(0.12, light: 0.09))
+                            .frame(width: TabRow.side, height: TabRow.side)
+                            .offset(y: highlightY + (drag?.id == browser.selectedTab.id ? drag?.offset ?? 0 : 0))
+                    }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                 }
                 .scrollIndicators(.never)
+                .onAppear { highlightY = CGFloat(selectedIndex) * Self.step }
+                .onChange(of: Selection(id: browser.selectedTab.id, index: selectedIndex)) { old, new in
+                    let y = CGFloat(new.index) * Self.step
+                    // Only another tab's highlight travels; one whose tab moved stays with it.
+                    if old.id == new.id { highlightY = y } else { withAnimation(Motion.highlight(distance: y - highlightY)) { highlightY = y } }
+                }
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: browser.selectedTab.id) { _, id in scroll.scrollTo(id) }
             }
@@ -50,7 +67,7 @@ struct TabRail: View {
                     hover.dismiss()
                 }
                 guard var current = drag, let index = browser.tabs.firstIndex(where: { $0 === tab }) else { return }
-                let step = TabRow.side + TabRow.spacing
+                let step = Self.step
                 current.offset = value.translation.height - CGFloat(current.moved) * step
                 let direction = current.offset > step / 2 ? 1 : current.offset < -step / 2 ? -1 : 0
                 if direction != 0, browser.tabs.indices.contains(index + direction) {
@@ -61,6 +78,11 @@ struct TabRail: View {
                 drag = current
             }
             .onEnded { _ in drag = nil }
+    }
+
+    private struct Selection: Equatable {
+        let id: BrowserTab.ID
+        let index: Int
     }
 
     private struct TabDrag {
@@ -93,7 +115,8 @@ private struct TabRow: View {
                 // Makes room for the cross, so all three gaps are the same.
                 .offset(x: showsClose ? Self.gap - (Self.side - Self.iconSize) / 2 : 0)
                 .frame(width: Self.side, height: Self.side)
-                .background(Color.overlay(isSelected ? 0.12 : showsClose ? 0.05 : 0, light: isSelected ? 0.09 : showsClose ? 0.04 : 0), in: shape)
+                // The selected tab's highlight is the rail's, as it moves between tabs.
+                .background(Color.overlay(showsClose && !isSelected ? 0.05 : 0, light: showsClose && !isSelected ? 0.04 : 0), in: shape)
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -104,7 +127,7 @@ private struct TabRow: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: showsClose)
+        .animation(Motion.ease(0.12), value: showsClose)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hover.frames[tab.id] = $0 }
         .onHover { inside in
             if inside { hover.enteredRow(tab.id) } else { hover.leftRow(tab.id) }
