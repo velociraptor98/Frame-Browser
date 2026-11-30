@@ -27,7 +27,6 @@ final class BrowserTab: Identifiable {
     private var hasBackHistory = false
     private(set) var hasOnlySecureContent = false
     private(set) var favicon: CGImage?
-    private(set) var pageBackground: NSColor?
     var loadError: LoadError?
 
     @ObservationIgnored private var installedRules: ContentBlocker.Installation?
@@ -74,12 +73,6 @@ final class BrowserTab: Identifiable {
         case "http": return .insecure // shouldn't be possible, but never show a page like this as safe
         default: return .none
         }
-    }
-
-    /// Whether the page on screen is dark, or `nil` when Frame's own start or error page is.
-    var isPageDark: Bool? {
-        guard !isEmpty, loadError == nil, let color = pageBackground?.usingColorSpace(.sRGB) else { return nil }
-        return 0.299 * color.redComponent + 0.587 * color.greenComponent + 0.114 * color.blueComponent < 0.5
     }
 
     var displayTitle: String {
@@ -200,7 +193,6 @@ final class BrowserTab: Identifiable {
         watch(\.estimatedProgress) { $0.progress = $1.estimatedProgress }
         watch(\.canGoBack) { $0.hasBackHistory = $1.canGoBack }
         watch(\.canGoForward) { $0.canGoForward = $1.canGoForward }
-        watch(\.underPageBackgroundColor) { $0.pageBackground = $1.underPageBackgroundColor }
         watch(\.hasOnlySecureContent) { $0.hasOnlySecureContent = $1.hasOnlySecureContent }
     }
 }

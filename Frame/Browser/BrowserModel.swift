@@ -10,9 +10,11 @@ final class BrowserModel {
     private(set) var selectedTab: BrowserTab
 
     /// Whether the address field is being edited, which keeps the address panel open.
-    var isEditingAddress = true
+    var isEditingAddress = false
     /// Bumped on every ⌘L so the field refocuses and reselects even when already open.
     private(set) var addressFocusRequest = 0
+    /// Text typed on the start page, which the address field takes over.
+    @ObservationIgnored private var typedAddress: String?
 
     init() {
         let tab = BrowserTab()
@@ -23,9 +25,17 @@ final class BrowserModel {
 
     // MARK: Address
 
-    func editAddress() {
+    /// - Parameter typed: what the field starts with, instead of the current address. Adds up until
+    ///   the field has taken it.
+    func editAddress(typed: String? = nil) {
+        if let typed { typedAddress = (typedAddress ?? "") + typed }
         isEditingAddress = true
         addressFocusRequest += 1
+    }
+
+    func takeTypedAddress() -> String? {
+        defer { typedAddress = nil }
+        return typedAddress
     }
 
     func open(_ action: AddressAction) {
@@ -36,8 +46,7 @@ final class BrowserModel {
     // MARK: Tabs
 
     func newTab() {
-        insert(BrowserTab(), after: tabs.last)
-        editAddress()
+        insert(BrowserTab(), after: tabs.last) // the start page is ready for typing
     }
 
     /// Adds a tab for a window opened by a page, and shows it.
@@ -102,7 +111,7 @@ final class BrowserModel {
         blank.browser = self
         tabs = [blank]
         selectedTab = blank
-        isEditingAddress = true
+        isEditingAddress = false
         shutDown(closing)
     }
 

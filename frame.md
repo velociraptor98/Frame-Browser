@@ -44,13 +44,11 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 **Chosen direction:** Minimal + vertical tab rail, with privacy-first defaults (blocking and link cleaning on; normal cookies kept, so people stay signed in)
 
 ### UI notes
-- Use Apple's own components and behaviour first; custom drawing only where the system has nothing suitable
-- One continuous surface (the system sidebar material) frames the page, which sits in it as a rounded, inset panel
-- The left side of the frame is the tab rail: a system sidebar list, fixed at 64 pt and starting below the toolbar's height even while that is away, one favicon per tab, plus New Tab. Hovering an icon shows its close button midway between it and the edge of the row (drawn above the list: a row doesn't take clicks that far out)
-- Hovering a favicon also opens a glass card: title, address, copy link, duplicate, close others. Navigation stays in the toolbar; right-click has more
-- Moving the pointer to the top edge, or above the rail, grows the top of the frame over the page to show the toolbar; ⌘L and ⌘T do too. The toolbar spans the window; the window buttons are part of it and come and go with it. The page never moves
-- Panels floating over the page match its brightness
-- _(sketches, references, colors, fonts)_
+- `Design/frame.html` is the reference; its sizes and colours are in `Frame/UI/Style.swift`. It is dark only, so the light colours are Frame's own counterparts
+- Not built yet from the design: favourites (start page and pinned tabs), search suggestions, history and open tabs in the address list, the privacy report (the shield turns blocking off for a site)
+- The tab rail is a 56 pt rounded panel with a 40 pt button per tab. Hovering one shows its close button beside the icon, with equal gaps, and a card: title, address, copy link, duplicate, close others. Right-click has more
+- The toolbar, window buttons included, is a card that floats over the page when the pointer reaches the top edge; ⌘L shows it too. The page never moves
+- An empty tab shows the start page. Typing there continues in the toolbar's address field
 
 ---
 
@@ -127,8 +125,8 @@ Frame.app
 - **Minimum macOS:** 15.4 (built-in HTTPS-first policy; `WKWebExtension` available later)
 - **Web view:** `WKWebView` wrapper, not SwiftUI's `WebView` (no pop-up or page-zoom hooks found)
 - **Shortcuts:** menu items are never disabled, and Frame's own shortcuts reach the menu before the page (a stale menu or an empty page otherwise swallows them)
-- **Window:** an empty system toolbar shapes the window; The system's window buttons stay where macOS puts them while Frame's toolbar shows, and are parked outside the window (not hidden, which would disable Close and Minimize) when it is away. macOS treats the top 40 pt as a place to drag the window by, so `isMovable` is off while the pointer is on the page up there. Frame's toolbar is drawn in the top of the frame. A real toolbar pushed the page down, and hiding it moved or hid the buttons
-- **Sidebar:** a sidebar `List`, not `NavigationSplitView`, which came out 144 pt wide despite asking for 84 (the width then)
+- **Window:** an empty system toolbar shapes the window and makes the title bar tall enough to hold the buttons where Frame's toolbar has them. They are the system's own, moved there, and parked outside the window (not hidden or fully transparent, which would disable Close and Minimize) while the toolbar is away. macOS puts them back when it lays out the title bar, so they are checked again afterwards. It also treats the top of the window as a place to drag it by, so `isMovable` is off while the pointer is on a tab or the page up there
+- **Sidebar:** drawn by Frame. A sidebar `List` can't be given the design's sizes, ignores clicks in the outer part of a row, and keeps closed tabs around
 - **HTTPS only:** WebKit upgrades page loads without fallback, a content rule blocks every `http:`/`ws:` request, and App Transport Security has no exceptions. Each layer alone misses cases (ATS allows localhost and IP addresses). No bypass, so `http://localhost` doesn't open
 - **Blocking:** pages wait for the rules, so nothing loads unfiltered. Raise `FilterConverter.version` when its output changes, or cached rules are reused. Compiling proves nothing: one exception that is too broad turns everything off, so tests check a real page
 - **Data:** All local; nothing leaves the device by default

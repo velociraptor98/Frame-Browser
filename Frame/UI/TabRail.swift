@@ -1,81 +1,110 @@
 import SwiftUI
 
-/// The fixed-width vertical bar: a system sidebar list with one icon per tab.
+/// The fixed-width vertical bar: one icon per tab, and a button for a new one.
+///
+/// Not a `List`: its highlight, spacing and margins can't be made to fit, it takes no clicks in the
+/// outer part of a row, and it keeps closed tabs around.
 struct TabRail: View {
-    static let width: CGFloat = 64
-    static let iconSize: CGFloat = 20
-    /// Between a sidebar row's content and the edge of its highlight.
-    private static let rowMargin: CGFloat = 6
-    /// How much of the system's margin beside the highlights to take off, so that it is about as
-    /// wide as the frame's border.
-    private static let trim: CGFloat = 4
-
     @Environment(BrowserModel.self) private var browser
     let hover: TabHover
+    @State private var drag: TabDrag?
 
     var body: some View {
-        VStack(spacing: 0) {
-            List(selection: selection) {
-                ForEach(browser.tabs) { tab in
-                    TabRow(tab: tab, hover: hover)
+        VStack(spacing: 6) {
+            ScrollViewReader { scroll in
+                ScrollView(.vertical) {
+                    VStack(spacing: TabRow.spacing) {
+                        ForEach(browser.tabs) { tab in
+                            TabRow(tab: tab, hover: hover)
+                                .offset(y: drag?.id == tab.id ? drag?.offset ?? 0 : 0)
+                                .zIndex(drag?.id == tab.id ? 1 : 0)
+                                .simultaneousGesture(reorder(tab))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
                 }
-                .onMove { browser.moveTabs(from: $0, to: $1) }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: browser.selectedTab.id) { _, id in scroll.scrollTo(id) }
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden) // the window's frame is the background
-            .scrollIndicators(.never)
-            .padding(.horizontal, -Self.trim)
-            .frame(width: Self.width)
-            .clipped()
-
-            ToolButton("New Tab", "plus", action: browser.newTab)
-                .padding(.vertical, 10)
+            ToolButton("New Tab", "plus", width: TabRow.side, height: TabRow.side, radius: 10, action: browser.newTab)
+                .padding(.bottom, 10)
         }
-        .frame(width: Self.width)
-        .overlay { closeButton }
+        .frame(width: Metrics.railWidth)
+        .background(Color.frameRail, in: shape)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.overlay(0.08, light: 0.06)).allowsHitTesting(false) }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Tabs")
     }
 
-    /// Beside the icon under the pointer, midway between it and the edge of the row so the gaps
-    /// match. Above the list because a row only takes clicks up to its content's edge.
-    private var closeButton: some View {
-        GeometryReader { geometry in
-            if let tab = browser.tabs.first(where: { $0.id == hover.rowID }), let row = hover.frames[tab.id] {
-                let origin = geometry.frame(in: .global).origin
-                let iconEdge = row.midX + Self.iconSize / 2
-                CloseButton { browser.close(tab) }
-                    .onHover { $0 ? hover.enteredRow(tab.id) : hover.leftRow(tab.id) }
-                    .position(x: (iconEdge + row.maxX + Self.rowMargin) / 2 - origin.x, y: row.midY - origin.y)
-                    .id(tab.id)
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Metrics.railRadius, style: .circular) }
+
+    /// Tabs trade places as the dragged one passes the middle of its neighbour.
+    private func reorder(_ tab: BrowserTab) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .onChanged { value in
+                if drag?.id != tab.id {
+                    drag = TabDrag(id: tab.id)
+                    hover.dismiss()
+                }
+                guard var current = drag, let index = browser.tabs.firstIndex(where: { $0 === tab }) else { return }
+                let step = TabRow.side + TabRow.spacing
+                current.offset = value.translation.height - CGFloat(current.moved) * step
+                let direction = current.offset > step / 2 ? 1 : current.offset < -step / 2 ? -1 : 0
+                if direction != 0, browser.tabs.indices.contains(index + direction) {
+                    current.moved += direction
+                    current.offset -= CGFloat(direction) * step
+                    browser.moveTabs(from: IndexSet(integer: index), to: direction > 0 ? index + 2 : index - 1)
+                }
+                drag = current
             }
-        }
+            .onEnded { _ in drag = nil }
     }
 
-    private var selection: Binding<BrowserTab.ID?> {
-        Binding {
-            browser.selectedTab.id
-        } set: { id in
-            if let tab = browser.tabs.first(where: { $0.id == id }) { browser.select(tab) }
-        }
+    private struct TabDrag {
+        let id: BrowserTab.ID
+        var moved = 0
+        var offset: CGFloat = 0
     }
 }
 
 private struct TabRow: View {
+    static let side: CGFloat = 40
+    static let spacing: CGFloat = 6
+    private static let iconSize: CGFloat = 20
+    private static let crossSize: CGFloat = 8
+    /// Between the edge, the icon, the cross and the other edge while the cross shows.
+    private static let gap = (side - iconSize - crossSize) / 3
+
     @Environment(BrowserModel.self) private var browser
     let tab: BrowserTab
     let hover: TabHover
 
+    private var isSelected: Bool { browser.selectedTab === tab }
+    private var showsClose: Bool { hover.rowID == tab.id }
+
     var body: some View {
-        Group {
-            if tab.isLoading {
-                ProgressView().controlSize(.small)
-            } else {
-                FaviconView(tab: tab, size: TabRail.iconSize)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .circular)
+        Button { browser.select(tab) } label: {
+            icon
+                .frame(width: Self.iconSize, height: Self.iconSize)
+                // Makes room for the cross, so all three gaps are the same.
+                .offset(x: showsClose ? Self.gap - (Self.side - Self.iconSize) / 2 : 0)
+                .frame(width: Self.side, height: Self.side)
+                .background(Color.overlay(isSelected ? 0.12 : showsClose ? 0.05 : 0, light: isSelected ? 0.09 : showsClose ? 0.04 : 0), in: shape)
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if showsClose {
+                CloseButton(crossSize: Self.crossSize) { browser.close(tab) }
+                    .padding(.trailing, Self.gap - (CloseButton.side - Self.crossSize) / 2)
+                    .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 34)
-        .contentShape(.rect)
+        .animation(.easeOut(duration: 0.12), value: showsClose)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hover.frames[tab.id] = $0 }
         .onHover { inside in
             if inside { hover.enteredRow(tab.id) } else { hover.leftRow(tab.id) }
@@ -83,24 +112,39 @@ private struct TabRow: View {
         .contextMenu { TabActions(tab: tab) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.displayTitle)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { browser.select(tab) }
         .accessibilityAction(named: "Close Tab") { browser.close(tab) }
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if tab.isLoading {
+            ProgressView().controlSize(.small)
+        } else {
+            FaviconView(tab: tab, size: Self.iconSize)
+        }
     }
 }
 
 private struct CloseButton: View {
+    static let side: CGFloat = 16
+    let crossSize: CGFloat
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
-                .font(.system(size: 9, weight: .bold))
-                .frame(width: 16, height: 16)
-                .background(.primary.opacity(isHovered ? 0.15 : 0), in: .circle)
+                .resizable()
+                .fontWeight(.bold)
+                .frame(width: crossSize, height: crossSize)
+                .frame(width: Self.side, height: Self.side)
+                .background(Color.overlay(isHovered ? 0.16 : 0, light: 0.1 * (isHovered ? 1 : 0)), in: .circle)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.frameControl)
         .onHover { isHovered = $0 }
         .help("Close Tab")
     }
@@ -111,19 +155,23 @@ struct FaviconView: View {
     let size: CGFloat
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size / 4, style: .circular)
         Group {
             if let error = tab.loadError, error.url != nil {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: size * 0.8))
             } else if let icon = tab.favicon {
-                Image(decorative: icon, scale: 1).resizable().interpolation(.high).scaledToFit()
-                    .clipShape(.rect(cornerRadius: size * 0.2))
+                Image(decorative: icon, scale: 1).resizable().interpolation(.high).scaledToFit().clipShape(shape)
             } else if let letter = tab.displayAddress.first, letter.isLetter || letter.isNumber {
                 Text(String(letter).uppercased())
-                    .font(.system(size: size * 0.8, weight: .semibold, design: .rounded))
+                    .font(.system(size: size * 0.6, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Color.frameTile, in: shape)
             } else {
                 Image(systemName: "globe").font(.system(size: size * 0.85))
             }
         }
+        .foregroundStyle(Color.frameText)
         .frame(width: size, height: size)
     }
 }

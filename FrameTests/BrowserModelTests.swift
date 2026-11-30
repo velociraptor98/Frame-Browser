@@ -3,13 +3,24 @@ import Testing
 @testable import Frame
 
 struct BrowserModelTests {
-    @Test func newTabIsSelectedAndReadyForTyping() {
+    @Test func newTabIsSelectedAndShowsTheStartPage() {
         let browser = BrowserModel()
-        browser.isEditingAddress = false
+        browser.editAddress()
         browser.newTab()
         #expect(browser.tabs.count == 2)
         #expect(browser.selectedTab === browser.tabs[1])
+        #expect(!browser.isEditingAddress)
+        #expect(browser.selectedTab.isEmpty)
+    }
+
+    @Test func textTypedOnTheStartPageIsTakenOverOnce() {
+        let browser = BrowserModel()
+        browser.editAddress(typed: "a")
         #expect(browser.isEditingAddress)
+        #expect(browser.takeTypedAddress() == "a")
+        #expect(browser.takeTypedAddress() == nil)
+        browser.editAddress()
+        #expect(browser.takeTypedAddress() == nil)
     }
 
     @Test func closingSelectsANeighbour() {
