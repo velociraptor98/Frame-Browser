@@ -32,10 +32,9 @@ struct WindowChrome: NSViewRepresentable {
     final class ChromeView: NSView {
         var fullScreenChanged: (Bool) -> Void = { _ in }
         private var showsButtons = true
-        /// Faded-out buttons wait outside the window, so the page gets the clicks. Hiding them, or
-        /// making them fully transparent, would turn off Close and Minimize in the menus as well.
-        private var areParked = false
-        private let fadedOut: CGFloat = 0.01
+        /// While not shown, the buttons wait outside the window, so the page gets the clicks. Hiding
+        /// them, or making them transparent, would turn off Close and Minimize in the menus as well.
+        private var areParked: Bool { !showsButtons }
         private var position = CGPoint.zero
         /// In full screen macOS shows the buttons itself, along with the menu bar.
         private var isFullScreen = false
@@ -71,7 +70,6 @@ struct WindowChrome: NSViewRepresentable {
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didResizeNotification, object: window)
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didUpdateNotification, object: window)
             isFullScreen = window.styleMask.contains(.fullScreen)
-            areParked = !showsButtons
             placeButtons()
         }
 
@@ -82,20 +80,7 @@ struct WindowChrome: NSViewRepresentable {
             }
             guard showsButtons != self.showsButtons else { return }
             self.showsButtons = showsButtons
-            if showsButtons {
-                areParked = false
-                placeButtons()
-            }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.22
-                for button in buttons { button.animator().alphaValue = showsButtons || isFullScreen ? 1 : fadedOut }
-            } completionHandler: { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.areParked = !self.showsButtons
-                    self.placeButtons()
-                }
-            }
+            placeButtons()
         }
 
         /// Cheap when there is nothing to do: this runs after every event.
@@ -122,8 +107,13 @@ struct WindowChrome: NSViewRepresentable {
                     : CGPoint(x: position.x + home.x - first.x,
                               y: titlebar.bounds.height - position.y - button.frame.height / 2)
                 placed[id] = target // first, as moving it calls this again
-                if button.frame.origin != target { button.setFrameOrigin(target) }
-                if areParked, button.alphaValue != fadedOut { button.alphaValue = fadedOut }
+                guard button.frame.origin != target else { continue }
+                // At once, even while SwiftUI animates the toolbar.
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    context.allowsImplicitAnimation = false
+                    button.setFrameOrigin(target)
+                }
             }
         }
 
@@ -137,7 +127,6 @@ struct WindowChrome: NSViewRepresentable {
             isFullScreen = true
             for button in buttons {
                 if let home = homes[ObjectIdentifier(button)] { button.setFrameOrigin(home) }
-                button.alphaValue = 1
             }
             homes = [:]
             placed = [:]
@@ -146,8 +135,6 @@ struct WindowChrome: NSViewRepresentable {
 
         @objc private func didExitFullScreen() {
             isFullScreen = false
-            areParked = !showsButtons
-            for button in buttons { button.alphaValue = showsButtons ? 1 : fadedOut }
             placeButtons()
             fullScreenChanged(false)
         }
