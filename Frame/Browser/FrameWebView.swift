@@ -1,0 +1,23 @@
+import AppKit
+import WebKit
+
+/// A web view that lets Frame's own shortcuts reach the menu before the page sees them.
+///
+/// WebKit offers key equivalents to the page first and passes them on only once the page declines.
+/// An empty or hung page never does, and any page could block ⌘L or ⌘W. Everything not listed
+/// here (⌘S, ⌘B, ⌘[ …) still goes to the page first, so web apps keep their shortcuts.
+final class FrameWebView: WKWebView {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if Self.isReserved(event), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private static func isReserved(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
+        switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
+        case .command: return ["l", "t", "w", "r", "n", "q", ",", "1", "2", "3", "4", "5", "6", "7", "8", "9"].contains(key)
+        case [.command, .shift]: return ["w", "[", "]", "{", "}"].contains(key)
+        default: return false
+        }
+    }
+}

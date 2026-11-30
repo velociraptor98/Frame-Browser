@@ -1,0 +1,62 @@
+import AppKit
+import SwiftUI
+
+/// Items are never disabled: SwiftUI may not refresh a menu until it is opened, and a stale
+/// disabled item swallows its shortcut. Commands that don't apply simply do nothing.
+struct BrowserCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+    private var browser: BrowserModel? { ActiveBrowser.shared.current }
+    private var tab: BrowserTab? { browser?.selectedTab }
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("New Tab") { withBrowser { $0.newTab() } }
+                .keyboardShortcut("t")
+            Button("Open Location…") { withBrowser { $0.editAddress() } }
+                .keyboardShortcut("l")
+        }
+
+        CommandGroup(replacing: .saveItem) {
+            // In a browser window ⌘W closes a tab; anywhere else (Settings) it closes the window.
+            Button("Close Tab") {
+                if let browser { browser.close(browser.selectedTab) } else { NSApp.keyWindow?.performClose(nil) }
+            }
+            .keyboardShortcut("w")
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+        }
+
+        CommandGroup(before: .toolbar) {
+            Button("Reload Page") { tab?.reload() }
+                .keyboardShortcut("r")
+            Button("Stop Loading") { tab?.stop() }
+                .keyboardShortcut(".")
+            Divider()
+        }
+
+        CommandMenu("History") {
+            Button("Back") { tab?.goBack() }
+                .keyboardShortcut("[")
+            Button("Forward") { tab?.goForward() }
+                .keyboardShortcut("]")
+        }
+
+        CommandMenu("Tab") {
+            Button("Next Tab") { browser?.selectTab(offset: 1) }
+                .keyboardShortcut("}") // ⌘⇧]: Shift turns the key into a brace
+            Button("Previous Tab") { browser?.selectTab(offset: -1) }
+                .keyboardShortcut("{")
+            Divider()
+            ForEach(1..<10) { number in
+                // As in Safari, 9 is always the last tab.
+                Button(number == 9 ? "Last Tab" : "Tab \(number)") { browser?.selectTab(number: number) }
+                    .keyboardShortcut(KeyEquivalent(Character(String(number))))
+            }
+        }
+    }
+
+    /// Without a browser window, opens one; it starts with the address field ready.
+    private func withBrowser(_ action: (BrowserModel) -> Void) {
+        if let browser { action(browser) } else { openWindow(id: FrameApp.browserWindowID) }
+    }
+}
