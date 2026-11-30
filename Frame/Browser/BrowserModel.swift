@@ -14,8 +14,7 @@ final class BrowserModel {
     /// Bumped on every ⌘L so the field refocuses and reselects even when already open.
     private(set) var addressFocusRequest = 0
 
-    static weak var tmpLast: BrowserModel?
-    init() { defer { Self.tmpLast = self }
+    init() {
         let tab = BrowserTab()
         tabs = [tab]
         selectedTab = tab

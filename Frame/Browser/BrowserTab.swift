@@ -158,9 +158,8 @@ final class BrowserTab: Identifiable {
         webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
         webView.removeFromSuperview()
         // Replaces the page, which stops its scripts and connections as well.
-        if !Self.tmpNoBlank { webView.load(URLRequest(url: URL(string: "about:blank")!)) }
+        webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
-    static var tmpNoBlank = false
 
     /// Drops the icon as soon as a different site is on screen.
     func pageDidCommit() {

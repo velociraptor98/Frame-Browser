@@ -6,8 +6,6 @@ import SwiftUI
 /// between icons, and lingers long enough to move the pointer onto it.
 @Observable
 final class TabHover {
-    static weak var tmpLast: TabHover?
-    init() { Self.tmpLast = self }
     private(set) var tabID: BrowserTab.ID?
     /// The row under the pointer, close button included.
     private(set) var rowID: BrowserTab.ID?
