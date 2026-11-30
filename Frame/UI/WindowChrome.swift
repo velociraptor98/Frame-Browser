@@ -1,21 +1,22 @@
 import AppKit
 import SwiftUI
 
-/// Gives the window an empty system toolbar, and shows the window buttons along with Frame's own.
+/// Gives the window an empty system toolbar, and moves the window buttons into Frame's own.
 ///
 /// The system toolbar draws nothing and lets clicks through to the page, but makes macOS shape the
-/// window, and place its buttons, as it does for any app with a compact toolbar. Frame's toolbar
-/// lines up with them.
+/// window as it does for any app with a toolbar, and makes the title bar tall enough to hold its
+/// buttons where Frame's toolbar has them. They stay the system's own.
 struct WindowChrome: NSViewRepresentable {
-    /// Height of the system's compact toolbar.
-    static let toolbarHeight: CGFloat = 40
-    /// Where macOS puts the first button, and how much room the three take.
-    static let buttonsMargin: CGFloat = 12
+    /// How much room the three buttons take.
     static let buttonsWidth: CGFloat = 60
+    /// Height of the system's title bar with a toolbar, at most: it depends on the macOS version.
+    static let titlebarHeight: CGFloat = 66
 
     var showsButtons: Bool
-    /// macOS moves the window by anything at title-bar height, even the page. Off while the
-    /// pointer is on that, and only then: macOS also leaves such a window where it is when a
+    /// Left edge of the first button and centre of all three, from the window's top left corner.
+    var buttonsPosition: CGPoint
+    /// macOS moves the window by anything at title-bar height, even tabs and the page. Off while
+    /// the pointer is on one of those, and only then: macOS also leaves such a window where it is when a
     /// display goes away.
     var isMovable: Bool
     @Binding var isFullScreen: Bool
@@ -24,22 +25,22 @@ struct WindowChrome: NSViewRepresentable {
 
     func updateNSView(_ view: ChromeView, context: Context) {
         view.fullScreenChanged = { isFullScreen = $0 }
-        view.update(showsButtons: showsButtons)
+        view.update(showsButtons: showsButtons, position: buttonsPosition)
         view.window?.isMovable = isMovable
     }
 
     final class ChromeView: NSView {
         var fullScreenChanged: (Bool) -> Void = { _ in }
         private var showsButtons = true
-        /// Faded-out buttons wait outside the window, so the page gets the clicks. Hiding them, or
-        /// making them fully transparent, would turn off Close and Minimize in the menus as well.
-        private var areParked = false
-        private let fadedOut: CGFloat = 0.01
+        /// While not shown, the buttons wait outside the window, so the page gets the clicks. Hiding
+        /// them, or making them transparent, would turn off Close and Minimize in the menus as well.
+        private var areParked: Bool { !showsButtons }
+        private var position = CGPoint.zero
         /// In full screen macOS shows the buttons itself, along with the menu bar.
         private var isFullScreen = false
         /// Where macOS wants each button, and where Frame last put it.
-        private var homes: [ObjectIdentifier: CGFloat] = [:]
-        private var placed: [ObjectIdentifier: CGFloat] = [:]
+        private var homes: [ObjectIdentifier: CGPoint] = [:]
+        private var placed: [ObjectIdentifier: CGPoint] = [:]
 
         private var buttons: [NSButton] {
             [.closeButton, .miniaturizeButton, .zoomButton].compactMap { window?.standardWindowButton($0) }
@@ -56,7 +57,7 @@ struct WindowChrome: NSViewRepresentable {
             let toolbar = NSToolbar(identifier: "Frame.empty")
             toolbar.allowsUserCustomization = false
             window.toolbar = toolbar
-            window.toolbarStyle = .unifiedCompact
+            window.toolbarStyle = .unified
             window.titleVisibility = .hidden
             // Also stops WebKit from pushing the page below the toolbar.
             window.titlebarAppearsTransparent = true
@@ -69,49 +70,63 @@ struct WindowChrome: NSViewRepresentable {
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didResizeNotification, object: window)
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didUpdateNotification, object: window)
             isFullScreen = window.styleMask.contains(.fullScreen)
-            areParked = !showsButtons
             placeButtons()
         }
 
-        func update(showsButtons: Bool) {
-            guard showsButtons != self.showsButtons else { return }
-            self.showsButtons = showsButtons
-            if showsButtons {
-                areParked = false
+        func update(showsButtons: Bool, position: CGPoint) {
+            if position != self.position {
+                self.position = position
                 placeButtons()
             }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.22
-                for button in buttons { button.animator().alphaValue = showsButtons || isFullScreen ? 1 : fadedOut }
-            } completionHandler: { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, !self.showsButtons else { return }
-                    self.areParked = true
-                    self.placeButtons()
-                }
-            }
+            guard showsButtons != self.showsButtons else { return }
+            self.showsButtons = showsButtons
+            placeButtons()
         }
 
         /// Cheap when there is nothing to do: this runs after every event.
         @objc private func placeButtons() {
             guard !isFullScreen else { return }
+            let buttons = buttons
+            for button in buttons where !button.postsFrameChangedNotifications || placed[ObjectIdentifier(button)] == nil {
+                button.postsFrameChangedNotifications = true
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(buttonMoved), name: NSView.frameDidChangeNotification, object: button)
+            }
+            for button in buttons {
+                // Anywhere but where Frame put it is where macOS wants it.
+                let id = ObjectIdentifier(button)
+                if button.frame.origin != placed[id] { homes[id] = button.frame.origin }
+            }
+            guard let first = buttons.first.flatMap({ homes[ObjectIdentifier($0)] }) else { return }
             for button in buttons {
                 let id = ObjectIdentifier(button)
-                // Anywhere but where Frame put it is where macOS wants it.
-                if button.frame.minX != placed[id] { homes[id] = button.frame.minX }
-                guard let home = homes[id] else { continue }
-                let target = areParked ? home - 200 : home
-                placed[id] = target
-                if button.frame.minX != target { button.setFrameOrigin(NSPoint(x: target, y: button.frame.minY)) }
-                if areParked, button.alphaValue != fadedOut { button.alphaValue = fadedOut }
+                guard let home = homes[id], let titlebar = button.superview else { continue }
+                // Keeps the system's spacing between the buttons.
+                let target = areParked
+                    ? CGPoint(x: home.x - 200, y: home.y)
+                    : CGPoint(x: position.x + home.x - first.x,
+                              y: titlebar.bounds.height - position.y - button.frame.height / 2)
+                placed[id] = target // first, as moving it calls this again
+                guard button.frame.origin != target else { continue }
+                // At once, even while SwiftUI animates the toolbar.
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    context.allowsImplicitAnimation = false
+                    button.setFrameOrigin(target)
+                }
             }
+        }
+
+        /// Again afterwards, because macOS may still be in the middle of laying them out.
+        @objc private func buttonMoved() {
+            placeButtons()
+            Task { [weak self] in self?.placeButtons() }
         }
 
         @objc private func willEnterFullScreen() {
             isFullScreen = true
             for button in buttons {
-                if let home = homes[ObjectIdentifier(button)] { button.setFrameOrigin(NSPoint(x: home, y: button.frame.minY)) }
-                button.alphaValue = 1
+                if let home = homes[ObjectIdentifier(button)] { button.setFrameOrigin(home) }
             }
             homes = [:]
             placed = [:]
@@ -120,8 +135,6 @@ struct WindowChrome: NSViewRepresentable {
 
         @objc private func didExitFullScreen() {
             isFullScreen = false
-            areParked = !showsButtons
-            for button in buttons { button.alphaValue = showsButtons ? 1 : fadedOut }
             placeButtons()
             fullScreenChanged(false)
         }

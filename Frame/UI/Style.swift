@@ -1,0 +1,79 @@
+import AppKit
+import SwiftUI
+
+/// Sizes from `Design/frame.html`.
+nonisolated enum Metrics {
+    /// Around and between the rail and the page.
+    static let gap: CGFloat = 8
+    static let railWidth: CGFloat = 56
+    static let railRadius: CGFloat = 14
+    static let pageRadius: CGFloat = 12
+    /// Left edge of the page in the window.
+    static let pageX = gap + railWidth + gap
+
+    /// The toolbar floats this far inside the page.
+    static let toolbarInset: CGFloat = 10
+    static let toolbarHeight: CGFloat = 50
+    static let toolbarRadius: CGFloat = 18
+    static let controlHeight: CGFloat = 34
+}
+
+/// Colours from `Design/frame.html`, which is dark. The light ones are its counterparts.
+extension Color {
+    static let frameWindow = dynamic(dark: 0x1F1F21, light: 0xE4E4E7)
+    static let frameRail = dynamic(dark: 0x2B2B2D, light: 0xF4F4F6)
+    static let framePage = dynamic(dark: 0x19191B, light: 0xFFFFFF)
+    static let frameToolbar = dynamic(dark: 0x2A2A2D, light: 0xF7F7F9, opacity: 0.88)
+    static let framePanel = dynamic(dark: 0x2C2C2F, light: 0xFAFAFC, opacity: 0.94)
+    static let framePill = dynamic(dark: 0x28282C, light: 0xFFFFFF, opacity: 0.72)
+    /// Behind a letter standing in for a site's icon.
+    static let frameTile = dynamic(dark: 0x3A3F47, light: 0x6E737C)
+
+    /// Over the page while the address is being edited.
+    static let frameDim = Color(nsColor: NSColor(name: nil) { NSColor(white: 0, alpha: $0.isDark ? 0.4 : 0.2) })
+
+    static let frameText = overlay(0.92, light: 0.88)
+    static let frameSecondary = dynamic(dark: 0xEBEBF5, light: 0x3C3C43, opacity: 0.6)
+    static let frameControl = dynamic(dark: 0xEBEBF5, light: 0x3C3C43, opacity: 0.78)
+    static let frameDisabled = dynamic(dark: 0xEBEBF5, light: 0x3C3C43, opacity: 0.35)
+
+    /// White over dark, black over light.
+    static func overlay(_ dark: Double, light: Double? = nil) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.isDark ? NSColor(white: 1, alpha: dark) : NSColor(white: 0, alpha: light ?? dark)
+        })
+    }
+
+    private static func dynamic(dark: Int, light: Int, opacity: Double = 1) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let hex = appearance.isDark ? dark : light
+            return NSColor(
+                srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: opacity)
+        })
+    }
+}
+
+nonisolated private extension NSAppearance {
+    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+}
+
+extension View {
+    /// A translucent surface with a hairline border that floats over the page.
+    func floating(_ fill: Color, radius: CGFloat, border: Double = 0.12) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
+        return background {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(fill)
+        }
+        .overlay { shape.strokeBorder(Color.overlay(border, light: 0.1)).allowsHitTesting(false) }
+    }
+
+    /// The capsule around groups of buttons.
+    func controlCapsule() -> some View {
+        padding(.horizontal, 2)
+            .frame(height: Metrics.controlHeight)
+            .background(Color.overlay(0.06, light: 0.05), in: .capsule(style: .circular))
+            .overlay { Capsule(style: .circular).strokeBorder(Color.overlay(0.09, light: 0.07)).allowsHitTesting(false) }
+    }
+}

@@ -85,7 +85,7 @@ struct TabHoverCard: View {
                     if !tab.displayAddress.isEmpty {
                         HStack(spacing: 4) {
                             SecurityIcon(security: tab.security)
-                            Text(tab.displayAddress).truncationMode(.head).foregroundStyle(.secondary)
+                            Text(tab.displayAddress).truncationMode(.head).foregroundStyle(Color.frameSecondary)
                         }
                         .font(.callout)
                         .lineLimit(1)
@@ -108,7 +108,10 @@ struct TabHoverCard: View {
         }
         .padding(14)
         .frame(width: 300)
-        .glassPanel(cornerRadius: 18)
+        .foregroundStyle(Color.frameText)
+        .floating(.framePanel, radius: 16, border: 0.1)
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.35), radius: 22, y: 14)
         .padding(.leading, gap)
         .contentShape(.rect)
         .onHover { inside in

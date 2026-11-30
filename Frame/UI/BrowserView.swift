@@ -1,43 +1,47 @@
 import SwiftUI
 
-/// One browser window: a frame whose left side is the tab rail, with the page set into it. The
-/// top of the frame grows over the page to show the toolbar, which spans the window above the
-/// rail, when the pointer reaches the top edge or the address is being edited.
+/// One browser window: the tab rail and the page, side by side in a frame. The toolbar floats over
+/// the top of the page when the pointer reaches the top edge or the address is being edited.
 struct BrowserView: View {
     @State private var browser = BrowserModel()
     @State private var hover = TabHover()
     @State private var isPointerAtTop = false
-    @State private var isPointerOnTopEdge = false
+    @State private var isPointerOnTopBorder = false
     @State private var isPointerOverToolbar = false
     /// On the page, but at title-bar height.
     @State private var isPointerOnPageTop = false
     @State private var isFullScreen = false
-    @Environment(\.colorScheme) private var systemScheme
 
     private var tab: BrowserTab { browser.selectedTab }
     private var showsToolbar: Bool {
-        isPointerAtTop || isPointerOnTopEdge || isPointerOverToolbar || browser.isEditingAddress
+        isPointerAtTop || isPointerOnTopBorder || isPointerOverToolbar || browser.isEditingAddress
     }
-    /// Panels that float over the page match the page rather than the system appearance.
-    private var pageScheme: ColorScheme { tab.isPageDark.map { $0 ? .dark : .light } ?? systemScheme }
+    private var isPointerOnContentInTitlebar: Bool {
+        if isPointerOnPageTop, !isPointerOverToolbar { return true }
+        guard let row = hover.rowID.flatMap({ hover.frames[$0] }) else { return false }
+        return row.minY < WindowChrome.titlebarHeight
+    }
+    /// The first window button's left edge, and the middle of the toolbar.
+    private var buttonsPosition: CGPoint {
+        CGPoint(
+            x: Metrics.pageX + Metrics.toolbarInset + PageToolbar.padding,
+            y: Metrics.gap + Metrics.toolbarInset + Metrics.toolbarHeight / 2)
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: Metrics.gap) {
             TabRail(hover: hover)
-                .padding(.top, WindowChrome.toolbarHeight) // always, so nothing moves when the toolbar appears
-                .ignoresSafeArea()
-            page
-                .padding([.top, .trailing, .bottom], FrameMetrics.border)
-                .ignoresSafeArea()
+            page.overlay(alignment: .top) { toolbar }
         }
-        .overlay(alignment: .top) { topEdge.ignoresSafeArea() }
-        .overlay(alignment: .top) { toolbar.ignoresSafeArea() }
-        .animation(.smooth(duration: 0.22), value: showsToolbar)
-        .background { WindowFrame().ignoresSafeArea() }
+        .padding(Metrics.gap)
+        .background { WindowFrame() }
+        .overlay(alignment: .top) { topBorder }
+        .ignoresSafeArea()
         .overlay { hoverCard.ignoresSafeArea() }
         .frame(minWidth: 640, minHeight: 400)
         .background(WindowChrome(
-            showsButtons: showsToolbar, isMovable: !isPointerOnPageTop || showsToolbar, isFullScreen: $isFullScreen))
+            showsButtons: showsToolbar, buttonsPosition: buttonsPosition,
+            isMovable: !isPointerOnContentInTitlebar, isFullScreen: $isFullScreen))
         .background(KeyWindowReporter(browser: browser))
         .navigationTitle(tab.displayTitle)
         .environment(browser)
@@ -53,75 +57,70 @@ struct BrowserView: View {
     private var toolbar: some View {
         ZStack(alignment: .top) {
             if showsToolbar {
-                PageToolbar(pageScheme: pageScheme, hasWindowButtons: !isFullScreen)
+                PageToolbar(hasWindowButtons: !isFullScreen)
                     .onHover { isPointerOverToolbar = $0 }
                     .onDisappear { isPointerOverToolbar = false }
+                    .padding(Metrics.toolbarInset)
                     .transition(.opacity)
             }
         }
+        .animation(.smooth(duration: 0.22), value: showsToolbar)
     }
 
-    /// The frame's top border and the space above the rail: reaching either shows the toolbar.
-    private var topEdge: some View {
+    /// The whole top edge of the window: reaching it counts as reaching the top.
+    private var topBorder: some View {
         Color.clear
-            .frame(height: WindowChrome.toolbarHeight)
-            .contentShape(TopEdge(railWidth: TabRail.width))
-            .onHover { isPointerOnTopEdge = $0 }
+            .frame(height: Metrics.gap)
+            .contentShape(.rect)
+            .onHover { isPointerOnTopBorder = $0 }
             .gesture(WindowDragGesture())
             .allowsWindowActivationEvents(true)
     }
 
     private var page: some View {
-        let opening = FrameOpening(topInset: showsToolbar ? WindowChrome.toolbarHeight - FrameMetrics.border : 0)
+        let shape = RoundedRectangle(cornerRadius: Metrics.pageRadius, style: .circular)
         return ZStack {
             WebView(tab: tab, onPointerMove: pointerMoved)
-            if tab.isEmpty { StartView(showsHint: !browser.isEditingAddress) }
+            if tab.isEmpty { StartView() }
             if let error = tab.loadError { ErrorView(error: error) { tab.reload() } }
+            // Draws attention to the toolbar; clicks go through, which ends editing.
+            Color.frameDim.opacity(browser.isEditingAddress ? 1 : 0).allowsHitTesting(false)
         }
-        .clipShape(opening)
-        .background { opening.fill(.background).shadow(color: .black.opacity(0.18), radius: 3, y: 1) }
-        .overlay { opening.stroke(.separator, lineWidth: 1).allowsHitTesting(false) }
+        .animation(.smooth(duration: 0.22), value: browser.isEditingAddress)
+        .background(Color.framePage)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.overlay(0.07)).allowsHitTesting(false) }
     }
 
     private var hoverCard: some View {
         GeometryReader { geometry in
             let origin = geometry.frame(in: .global).origin
             if let tab = browser.tabs.first(where: { $0.id == hover.tabID }), let frame = hover.frames[tab.id] {
-                TabHoverCard(tab: tab, hover: hover, gap: TabRail.width + 8 - frame.maxX)
+                TabHoverCard(tab: tab, hover: hover, gap: Metrics.pageX - frame.maxX)
                     .fixedSize()
                     .modifier(KeepInside(top: frame.minY - origin.y, available: geometry.size.height))
                     .offset(x: frame.maxX - origin.x)
-                    .environment(\.colorScheme, pageScheme)
                     .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.12), value: hover.tabID)
     }
 
-    /// Returns the keyboard to the page.
+    /// Returns the keyboard to the page. The start page takes it by itself.
     private func focusPage() {
+        guard !tab.isEmpty else { return }
         // After SwiftUI has put the selected tab's web view in the window.
         Task { tab.webView?.window?.makeFirstResponder(tab.webView) }
     }
 
     private func pointerMoved(_ distance: CGFloat?) {
-        isPointerOnPageTop = distance.map { $0 <= WindowChrome.toolbarHeight - FrameMetrics.border } ?? false
+        isPointerOnPageTop = distance.map { $0 <= WindowChrome.titlebarHeight - Metrics.gap } ?? false
         switch distance {
         case .some(let y) where y <= 4: isPointerAtTop = true
-        // Stay until the pointer is clear of the toolbar. Distances start below the border.
-        case .some(let y) where y <= WindowChrome.toolbarHeight - FrameMetrics.border + 12: break
+        // Stay until the pointer is clear of the toolbar.
+        case .some(let y) where y <= Metrics.toolbarInset + Metrics.toolbarHeight + 12: break
         default: isPointerAtTop = false
         }
-    }
-}
-
-private nonisolated struct TopEdge: Shape {
-    let railWidth: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: FrameMetrics.border))
-        path.addRect(CGRect(x: rect.minX, y: rect.minY, width: railWidth, height: rect.height))
-        return path
     }
 }
 
@@ -138,26 +137,13 @@ private struct KeepInside: ViewModifier {
     }
 }
 
-private struct StartView: View {
-    let showsHint: Bool
-
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.background)
-            Text("⌘L to search or enter an address")
-                .foregroundStyle(.tertiary)
-                .opacity(showsHint ? 1 : 0)
-        }
-    }
-}
-
 private struct ErrorView: View {
     let error: BrowserTab.LoadError
     let retry: () -> Void
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.background)
+            Color.framePage
             ContentUnavailableView {
                 Label(error.title, systemImage: "exclamationmark.triangle")
             } description: {
