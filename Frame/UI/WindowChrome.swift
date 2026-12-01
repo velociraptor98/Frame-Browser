@@ -60,9 +60,8 @@ struct WindowChrome: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
-            let toolbar = NSToolbar(identifier: "Frame.empty")
-            toolbar.allowsUserCustomization = false
-            window.toolbar = toolbar
+            isFullScreen = window.styleMask.contains(.fullScreen)
+            if !isFullScreen { addToolbar() }
             window.toolbarStyle = .unified
             window.titleVisibility = .hidden
             // Also stops WebKit from pushing the page below the toolbar.
@@ -75,9 +74,15 @@ struct WindowChrome: NSViewRepresentable {
             // macOS puts the buttons back, or replaces them, when it lays out the title bar.
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didResizeNotification, object: window)
             center.addObserver(self, selector: #selector(placeButtons), name: NSWindow.didUpdateNotification, object: window)
-            isFullScreen = window.styleMask.contains(.fullScreen)
             areParked = !showsButtons
             placeButtons()
+        }
+
+        private func addToolbar() {
+            guard window?.toolbar == nil else { return }
+            let toolbar = NSToolbar(identifier: "Frame.empty")
+            toolbar.allowsUserCustomization = false
+            window?.toolbar = toolbar
         }
 
         func update(showsButtons: Bool, position: CGPoint) {
@@ -149,11 +154,14 @@ struct WindowChrome: NSViewRepresentable {
             }
             homes = [:]
             placed = [:]
+            // macOS would show it in a window of its own, over the top of this one and in the way of the pointer.
+            window?.toolbar = nil
             fullScreenChanged(true)
         }
 
         @objc private func didExitFullScreen() {
             isFullScreen = false
+            addToolbar() // any sooner, and macOS hides it
             areParked = !showsButtons
             placeButtons()
             fullScreenChanged(false)

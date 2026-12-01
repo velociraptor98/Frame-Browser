@@ -52,10 +52,20 @@ final class WebContainerView: NSView {
 
     override func mouseMoved(with event: NSEvent) { report(event) }
     override func mouseEntered(with event: NSEvent) { report(event) }
-    override func mouseExited(with event: NSEvent) { onPointerMove?(nil) }
 
-    private func report(_ event: NSEvent) {
+    /// In full screen, macOS's menu and title bar come down over the top edge and take the pointer.
+    /// It is still at the top then.
+    override func mouseExited(with event: NSEvent) {
+        let isFullScreen = window?.styleMask.contains(.fullScreen) == true
+        let isAbove = distanceFromTop(event) < WindowChrome.titlebarHeight
+            && (bounds.minX...bounds.maxX).contains(convert(event.locationInWindow, from: nil).x)
+        onPointerMove?(isFullScreen && isAbove ? 0 : nil)
+    }
+
+    private func report(_ event: NSEvent) { onPointerMove?(distanceFromTop(event)) }
+
+    private func distanceFromTop(_ event: NSEvent) -> CGFloat {
         let point = convert(event.locationInWindow, from: nil)
-        onPointerMove?(isFlipped ? point.y : bounds.height - point.y)
+        return isFlipped ? point.y : bounds.height - point.y
     }
 }
