@@ -45,6 +45,7 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 
 ### UI notes
 - `Design` holds the reference (`frame.html`, images of the tab preview, and `animations.html` for how things move, which is in `Frame/UI/Motion.swift` and off with Reduce Motion); its sizes and colours are in `Frame/UI/Style.swift`. It is dark only, so the light colours are Frame's own counterparts
+- The logo (`C3 · Terracotta brush stroke`) and the start page (`1 · Start page`, which replaces the one in `frame.html`) came as pictures only, so the art is cut from them: the app icon from the large tile, and the stroke lifted off its background as paint that is drawn at part strength. Its top edge is cut off in the design; that bit was completed from the stroke's own lower edge and shows only in narrow windows. `StartLayout` places it all
 - Not built yet from the design: favourites (start page and pinned tabs), search suggestions, history and open tabs in the address list, the privacy report (the shield turns blocking off for a site), and in the tab preview Add Bookmark and Mute (WebKit has no public way to mute a page)
 - The tab rail is a 56 pt rounded panel with a 40 pt button per tab. Hovering one shows its close button beside the icon, with equal gaps, and, after half a second, a preview with an arrow to the tab: title, address, copy link. Duplicate and Close Others are in the right-click menu
 - The toolbar, window buttons included, is a card that floats over the page when the pointer reaches the top edge; ⌘L shows it too. The page never moves
@@ -160,7 +161,7 @@ Frame.app
 ## 6. Distribution & Release
 
 - [ ] Apple Developer account ($99/yr)
-- [ ] App name / icon / bundle ID (currently `com.ikistudios.frame`; icon to do)
+- [ ] App name / icon / bundle ID (currently `com.ikistudios.frame`)
 - [ ] Website / landing page
 - [ ] Open source? License? _(MIT / GPL / closed — decide early; note filter list licenses)_
 - [ ] Homebrew cask (optional)

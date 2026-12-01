@@ -1,0 +1,16 @@
+{
+  "images": [
+    {
+      "filename": "stroke@2x.png",
+      "idiom": "mac",
+      "scale": "2x"
+    }
+  ],
+  "properties": {
+    "compression-type": "lossy"
+  },
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

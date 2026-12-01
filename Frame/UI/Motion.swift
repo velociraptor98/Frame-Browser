@@ -33,7 +33,7 @@ enum Motion {
     static var revert: Animation? { ease(0.24) }
     static let confirmationTime = Duration.seconds(1.5)
     // Start page
-    static func frame(_ index: Int) -> Animation? { ease(0.5)?.delay(Double(index) * 0.03) }
+    static var stroke: Animation? { ease(0.5) }
     static func rise(delay: Double = 0) -> Animation? { spring(0.35, overshoot: 2.0 / 12)?.delay(delay) }
 
     static func ease(_ duration: Double) -> Animation? {

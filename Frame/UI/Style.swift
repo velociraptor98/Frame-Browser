@@ -29,7 +29,12 @@ extension Color {
     static let frameToolbar = dynamic(dark: 0x2A2A2D, light: 0xF7F7F9, opacity: 0.88)
     static let framePanel = dynamic(dark: 0x2C2C2F, light: 0xFAFAFC, opacity: 0.94)
     static let framePopover = dynamic(dark: 0x2C2C30, light: 0xFAFAFC, opacity: 0.84)
-    static let framePill = dynamic(dark: 0x28282C, light: 0xFFFFFF, opacity: 0.72)
+    // The start page: paper with a warm light on it.
+    static let startPaper = dynamic(dark: 0x24211E, light: 0xF5F1EA)
+    static let startGlow = dynamic(dark: 0xFFB98A, light: 0xFFFFFF, opacity: 0.062)
+    static let startTitle = dynamic(dark: 0xF2ECE1, light: 0x2A2423)
+    static let startField = dynamic(dark: 0x29231F, light: 0xFDFBF7)
+    static let startShadow = Color(nsColor: NSColor(name: nil) { NSColor(white: 0, alpha: $0.isDark ? 0.3 : 0.12) })
     /// Behind a letter standing in for a site's icon.
     static let frameTile = dynamic(dark: 0x3A3F47, light: 0x6E737C)
 

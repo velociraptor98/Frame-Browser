@@ -6,37 +6,41 @@ struct StartView: View {
     @State private var hasArrived = Motion.isReduced
 
     var body: some View {
-        ZStack {
-            StartBackground(hasArrived: hasArrived)
+        GeometryReader { geometry in
+            let layout = StartLayout(page: geometry.size)
+            StartBackground(hasArrived: hasArrived, layout: layout)
                 .onTapGesture { browser.isEditingAddress = false }
-            VStack(spacing: 40) {
-                HStack(spacing: 12) {
-                    FrameLogo()
-                    Text("Frame").font(.system(size: 30, weight: .semibold)).tracking(-0.6)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Frame")
-                .modifier(Rise(hasArrived: hasArrived))
-                searchField
-                    .modifier(Rise(hasArrived: hasArrived, delay: 0.06))
-                if browser.isPrivate {
-                    Label {
-                        Text("Frame forgets this window’s sites, cookies and sign-ins when you close it. Sites and your network can still see your visits.")
-                    } icon: {
-                        Image(systemName: "hand.raised.fill").foregroundStyle(Color.framePrivate)
-                    }
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.frameSecondary)
-                    .frame(maxWidth: 440)
-                    .modifier(Rise(hasArrived: hasArrived, delay: 0.12))
-                }
-            }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 40)
-            .padding(.bottom, 60)
+            content(layout)
+                .frame(width: layout.contentWidth)
+                .position(x: layout.page.width / 2, y: layout.contentCenter)
         }
         .foregroundStyle(Color.frameText)
         .onAppear { hasArrived = true }
+    }
+
+    private func content(_ layout: StartLayout) -> some View {
+        VStack(spacing: layout.contentSpacing) {
+            HStack(spacing: 16) {
+                Image(.logo)
+                Text("Frame").font(.system(size: 32, weight: .semibold)).tracking(-0.8).foregroundStyle(Color.startTitle)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Frame")
+            .modifier(Rise(hasArrived: hasArrived))
+            searchField
+                .modifier(Rise(hasArrived: hasArrived, delay: 0.06))
+            if browser.isPrivate {
+                Label {
+                    Text("Frame forgets this window’s sites, cookies and sign-ins when you close it. Sites and your network can still see your visits.")
+                } icon: {
+                    Image(systemName: "hand.raised.fill").foregroundStyle(Color.framePrivate)
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(Color.frameSecondary)
+                .frame(maxWidth: layout.noteWidth)
+                .modifier(Rise(hasArrived: hasArrived, delay: 0.12))
+            }
+        }
     }
 
     /// Looks like the place to type, and any typing does go to the address, but through the
@@ -57,26 +61,14 @@ struct StartView: View {
             .padding(.leading, 20)
             .padding(.trailing, 12)
             .frame(height: 54)
-            .floating(.framePill, radius: 27)
-            .shadow(color: .black.opacity(0.3), radius: 15, y: 10)
+            .background {
+                Capsule(style: .circular).fill(Color.startField)
+                    .shadow(color: .startShadow, radius: 15, y: 10)
+            }
+            .overlay { Capsule(style: .circular).strokeBorder(Color.overlay(0.14, light: 0.1)) }
             .contentShape(.capsule(style: .circular))
         }
         .buttonStyle(.plain)
-    }
-}
-
-private struct FrameLogo: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: 9, style: .circular)
-            .stroke(Color.frameText, lineWidth: 2.5)
-            .frame(width: 32, height: 32)
-            .overlay(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 5, style: .circular)
-                    .fill(Color.accentColor)
-                    .frame(width: 16, height: 16)
-                    .offset(x: 10, y: 10)
-            }
-            .frame(width: 38, height: 38)
     }
 }
 
@@ -109,71 +101,81 @@ private struct Rise: ViewModifier {
     }
 }
 
-/// Frames within frames, which settle one after the other, over a glow in the accent colour.
+/// The logo's brush stroke on paper, around the search field.
 private struct StartBackground: View {
     let hasArrived: Bool
+    let layout: StartLayout
     @Environment(\.colorScheme) private var scheme
-
-    private struct Ring: Identifiable {
-        let id: Int
-        let size: CGSize
-        let radius: Double
-        let opacity: Double
-    }
 
     var body: some View {
         let isDark = scheme == .dark
-        GeometryReader { geometry in
-            let rings = Self.rings(for: geometry.size)
-            ZStack {
-                glow(isDark: isDark)
-                ForEach(rings) { ring in
-                    RoundedRectangle(cornerRadius: ring.radius, style: .circular)
-                        .strokeBorder((isDark ? Color.white : .black).opacity(ring.opacity))
-                        .frame(width: ring.size.width, height: ring.size.height)
-                        .scaleEffect(hasArrived ? 1 : 1.06)
-                        .opacity(hasArrived ? 1 : 0)
-                        .animation(Motion.frame(rings.count - 1 - ring.id), value: hasArrived) // the outermost first
-                }
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .clipped()
-            .allowsHitTesting(false) // clipping doesn't stop the larger rings from catching clicks
+        ZStack {
+            Color.startPaper
+            glow
+            Image(.startGrain).resizable(resizingMode: .tile)
+            Image(.startStroke)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: layout.stroke.width, height: layout.stroke.height)
+                .scaleEffect(hasArrived ? 1 : 1.06)
+                .opacity(hasArrived ? (isDark ? 0.47 : 0.85) : 0)
+                .animation(Motion.stroke, value: hasArrived)
+                .position(x: layout.stroke.midX, y: layout.stroke.midY)
         }
-        .background(Color.framePage)
+        .frame(width: layout.page.width, height: layout.page.height)
+        .clipped()
+        .allowsHitTesting(false) // clipping doesn't stop the larger stroke from catching clicks
+        .background(Color.startPaper)
         .contentShape(.rect)
         .accessibilityHidden(true)
     }
 
-    /// From the inside out, each 1.19 times the one before and a little clearer. The design has nine;
-    /// larger windows get more, until they would be out of sight.
-    private static func rings(for size: CGSize) -> [Ring] {
-        var rings: [Ring] = []
-        var frame = CGSize(width: 384, height: 246)
-        var radius = 17.0, opacity = 0.042
-        while (frame.width < size.width * 1.2 || frame.height < size.height * 1.2) && rings.count < 30 {
-            rings.append(Ring(id: rings.count, size: frame, radius: radius, opacity: opacity))
-            frame = CGSize(width: frame.width * 1.1915, height: frame.height * 1.1915)
-            radius *= 1.18
-            opacity = min(opacity + 0.011, 0.13)
-        }
-        return rings
-    }
-
-    private func glow(isDark: Bool) -> some View {
+    private var glow: some View {
         Canvas { context, size in
-            func glow(x: Double, y: Double, width: Double, height: Double, opacity: Double) {
-                var context = context
-                context.translateBy(x: size.width * x, y: size.height * y)
-                context.scaleBy(x: size.width * width, y: size.height * height)
-                context.fill(
-                    Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
-                    with: .radialGradient(
-                        Gradient(colors: [.accentColor.opacity(opacity), .accentColor.opacity(0)]),
-                        center: .zero, startRadius: 0, endRadius: 0.7))
+            context.translateBy(x: size.width * 0.5, y: size.height * 0.424)
+            context.scaleBy(x: size.width * 0.357 * 2.5, y: size.height * 0.309 * 2.5)
+            // A bell curve, which is what the design's comes out as.
+            let stops = stride(from: 0, through: 1, by: 0.1).map { distance in
+                Gradient.Stop(color: .startGlow.opacity(exp(-pow(distance * 2.5, 2))), location: distance)
             }
-            glow(x: 0.5, y: 0.38, width: 0.6, height: 0.55, opacity: isDark ? 0.28 : 0.16)
-            glow(x: 0.78, y: 0.85, width: 0.4, height: 0.4, opacity: isDark ? 0.12 : 0.07)
+            context.fill(
+                Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                with: .radialGradient(Gradient(stops: stops), center: .zero, startRadius: 0, endRadius: 1))
         }
+    }
+}
+
+/// Where things go on the start page. In the design's proportions, the stroke fills the height and
+/// its top runs out of sight; in narrower windows all of it shows.
+nonisolated struct StartLayout: Equatable {
+    /// The page in the design, and the stroke's picture in it.
+    private static let design = CGSize(width: 1360, height: 884)
+    private static let designStroke = CGRect(x: 260, y: -42.5, width: 895, height: 911)
+    /// The middle of the stroke's opening, where the design centres the content.
+    private static let designCenter: CGFloat = 410
+    private static let searchWidth: CGFloat = 640
+
+    let page: CGSize
+    let stroke: CGRect
+    let contentCenter: CGFloat
+    let contentWidth: CGFloat
+    /// Text has to stay clear of the stroke; the search field may cover it.
+    let noteWidth: CGFloat
+    let contentSpacing: CGFloat
+
+    init(page: CGSize) {
+        self.page = page
+        let farthest = Self.designStroke.maxX - Self.design.width / 2
+        let scale = min(page.height / Self.design.height, page.width / 2 / (farthest + 8))
+        let top = (page.height - Self.design.height * scale) / 2
+        stroke = CGRect(
+            x: page.width / 2 + (Self.designStroke.minX - Self.design.width / 2) * scale,
+            y: top + Self.designStroke.minY * scale,
+            width: Self.designStroke.width * scale, height: Self.designStroke.height * scale)
+        contentCenter = top + Self.designCenter * scale
+        // Within the opening, as long as there is room to type.
+        contentWidth = min(Self.searchWidth * min(1, max(scale, 0.65)), max(0, page.width - 80))
+        noteWidth = min(440, 600 * scale)
+        contentSpacing = scale < 0.65 ? 20 : 40
     }
 }
