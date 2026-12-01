@@ -37,6 +37,8 @@ struct BrowserView: View {
     var body: some View {
         HStack(spacing: Metrics.gap) {
             TabRail(hover: hover)
+                // From macOS's title bar in full screen, without crossing the page.
+                .onHover { if $0 { isPointerAtTop = false } }
             page.overlay(alignment: .top) { toolbar }
         }
         .padding(Metrics.gap)
@@ -56,6 +58,7 @@ struct BrowserView: View {
             if isEditing { hover.dismiss() } else { focusPage() }
         }
         .onChange(of: browser.tabs.map(\.id)) { _, open in hover.keepOnly(open) }
+        .onChange(of: isFullScreen) { isPointerAtTop = false }
         .onChange(of: browser.tabListRequest) {
             let section = browser.currentSection
             if hover.highlight != nil { hover.dismiss() } else { hover.show(section, highlight: SectionCard.firstHighlight(in: section)) }
