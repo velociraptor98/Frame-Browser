@@ -32,6 +32,7 @@ enum Motion {
     static var confirm: Animation? { spring(0.35, overshoot: 0.18 / 0.6) } // 0.4 to 1.18
     static var revert: Animation? { ease(0.24) }
     static let confirmationTime = Duration.seconds(1.5)
+    static let savedTime = Duration.seconds(2)
     // Start page
     static var stroke: Animation? { ease(0.5) }
     static func rise(delay: Double = 0) -> Animation? { spring(0.35, overshoot: 2.0 / 12)?.delay(delay) }

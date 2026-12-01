@@ -62,6 +62,13 @@ final class TabHover {
         highlight = nil
     }
 
+    /// Opens a tab's card for a moment, or until the pointer has been on it.
+    func show(_ tab: BrowserTab, for duration: Duration) {
+        dismiss()
+        shown = .tab(tab.id)
+        schedule(after: duration) { $0.shown = nil }
+    }
+
     /// Opens a section's card for the keyboard.
     func show(_ section: TabSection, highlight: Int) {
         pending?.cancel()
@@ -128,10 +135,26 @@ struct HoverPopover<Card: View>: View {
 }
 
 struct TabHoverCard: View {
+    @Environment(BrowserModel.self) private var browser
     let tab: BrowserTab
     let arrowY: CGFloat
 
     var body: some View {
+        let section = browser.section(of: tab)
+        let isSaved = browser.isSaved(tab)
+        VStack(spacing: 10) {
+            header
+            if let section, isSaved { savedNote(section).transition(.opacity) }
+        }
+        .padding(EdgeInsets(top: 12, leading: 12.5, bottom: 12, trailing: 12.5))
+        .frame(width: 300)
+        .popoverCard(arrowY: arrowY)
+        .animation(Motion.ease(0.15), value: isSaved)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tab details")
+    }
+
+    private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(tab.displayTitle)
@@ -149,13 +172,58 @@ struct TabHoverCard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 2, leading: 2.5, bottom: 0, trailing: 2))
             if tab.url != nil { ConfirmingButton("Copy Link", "link", action: tab.copyLink).id(tab.id) }
+            if browser.canSave(tab) { SaveButton(tab: tab) }
         }
-        .padding(EdgeInsets(top: 14, leading: 15, bottom: 12, trailing: 12.5))
-        .frame(width: 300)
-        .popoverCard(arrowY: arrowY)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tab details")
+    }
+
+    private func savedNote(_ section: TabSection) -> some View {
+        VStack(spacing: 8) {
+            Rectangle().fill(Color.overlay(0.12, light: 0.1)).frame(height: 1)
+            HStack(spacing: 8) {
+                SectionSymbol(section: section, side: .tiny).accessibilityHidden(true)
+                Text("Saved to \(section.name)").foregroundStyle(Color.frameControl).layoutPriority(1)
+                Spacer(minLength: 0)
+                Text("Shown on its start page").foregroundStyle(Color.frameSecondary).minimumScaleFactor(0.85)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .padding(.horizontal, 4)
+        }
+    }
+}
+
+/// Keeps the tab's page in its section, or stops keeping it.
+private struct SaveButton: View {
+    @Environment(BrowserModel.self) private var browser
+    let tab: BrowserTab
+    @State private var isHovered = false
+
+    var body: some View {
+        let section = browser.section(of: tab) ?? browser.currentSection
+        let isSaved = browser.isSaved(tab)
+        Button { browser.toggleSaved(tab) } label: {
+            DesignSymbol(symbol: .bookmark, size: 14, isFilled: isSaved)
+                .foregroundStyle(isSaved ? section.tint : .frameText)
+                .frame(width: 28, height: 28)
+                .background {
+                    Circle().fill(isSaved ? section.tint.opacity(isHovered ? 0.3 : 0.2) : .overlay(isHovered ? 0.18 : 0.1, light: isHovered ? 0.12 : 0.06))
+                }
+                .contentShape(.circle)
+        }
+        .buttonStyle(CardPressStyle())
+        .onHover { inside in withAnimation(Motion.hover) { isHovered = inside } }
+        .help(isSaved ? "Remove from \(section.name)" : "Save to \(section.name) (⌘D)")
+        .accessibilityLabel(isSaved ? "Saved to \(section.name). Remove from saved" : "Save to \(section.name)")
+    }
+}
+
+private struct CardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -213,7 +281,7 @@ private struct ConfirmingButton: View {
             }
             .contentShape(.circle)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(CardPressStyle())
         .onHover { inside in withAnimation(Motion.hover) { isHovered = inside } }
         .help(name)
         .accessibilityLabel(name)
@@ -228,14 +296,6 @@ private struct ConfirmingButton: View {
             try? await Task.sleep(for: Motion.confirmationTime)
             guard !Task.isCancelled else { return }
             withAnimation(Motion.revert) { isConfirming = false }
-        }
-    }
-
-    private struct PressStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .scaleEffect(configuration.isPressed ? 0.88 : 1)
-                .animation(Motion.press, value: configuration.isPressed)
         }
     }
 }
@@ -273,6 +333,12 @@ struct TabActions: View {
         Button("Reload", systemImage: "arrow.clockwise", action: tab.reload).disabled(tab.isEmpty)
         Button("Copy Link", systemImage: "link", action: tab.copyLink).disabled(tab.url == nil)
         Button("Duplicate Tab", systemImage: "plus.square.on.square") { browser.duplicate(tab) }.disabled(tab.url == nil)
+        if browser.canSave(tab), let section = browser.section(of: tab) {
+            Button(
+                browser.isSaved(tab) ? "Remove from Saved" : "Save to \(section.name)",
+                systemImage: browser.isSaved(tab) ? "bookmark.slash" : "bookmark"
+            ) { browser.toggleSaved(tab) }
+        }
         Menu("Move to Section", systemImage: "square.grid.2x2") {
             ForEach(browser.sections.filter { !$0.contains(tab) }) { section in
                 Button(section.name) { browser.move(tab, to: section) }
@@ -287,8 +353,13 @@ struct TabActions: View {
 
 extension BrowserTab {
     func copyLink() {
-        guard let url else { return }
+        url?.copyToPasteboard()
+    }
+}
+
+extension URL {
+    func copyToPasteboard() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        NSPasteboard.general.setString(absoluteString, forType: .string)
     }
 }

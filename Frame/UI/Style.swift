@@ -30,18 +30,25 @@ extension Color {
     static let framePage = dynamic(dark: 0x19191B, light: 0xFFFFFF)
     static let frameToolbar = dynamic(dark: 0x2A2A2D, light: 0xF7F7F9, opacity: 0.88)
     static let framePanel = dynamic(dark: 0x2C2C2F, light: 0xFAFAFC, opacity: 0.94)
-    static let framePopover = dynamic(dark: 0x2C2C30, light: 0xFAFAFC, opacity: 0.84)
-    // The start page: paper with a warm light on it.
-    static let startPaper = dynamic(dark: 0x24211E, light: 0xF5F1EA)
-    static let startGlow = dynamic(dark: 0xFFB98A, light: 0xFFFFFF, opacity: 0.062)
+    static let framePopover = dynamic(dark: 0x2E2E32, light: 0xFAFAFC, opacity: 0.9)
+    // The start page: paper in the section's colour, lit from the middle.
     static let startTitle = dynamic(dark: 0xF2ECE1, light: 0x2A2423)
-    static let startField = dynamic(dark: 0x29231F, light: 0xFDFBF7)
+    static let startField = dynamic(dark: 0x1E1C1A, light: 0xFDFBF7, opacity: 0.72)
+    static let startBorder = dynamic(dark: 0xF2ECE1, light: 0x2A2423, opacity: 0.12)
+    static let paperTerracotta = dynamic(dark: 0x1A1715, light: 0xF3ECE4)
+    static let paperGreen = dynamic(dark: 0x151816, light: 0xEAEFE7)
+    static let paperBlue = dynamic(dark: 0x15171B, light: 0xE8ECF3)
+    static let paperYellow = dynamic(dark: 0x1A1814, light: 0xF3EDDF)
+    static let lightTerracotta = dynamic(dark: 0x2B231E, light: 0xFCF8F2)
+    static let lightGreen = dynamic(dark: 0x212721, light: 0xF6F9F4)
+    static let lightBlue = dynamic(dark: 0x1F232B, light: 0xF5F7FB)
+    static let lightYellow = dynamic(dark: 0x2A251C, light: 0xFCF9F0)
     static let startShadow = Color(nsColor: NSColor(name: nil) { NSColor(white: 0, alpha: $0.isDark ? 0.3 : 0.12) })
     // The sections, in the colours of the logo's stroke and its neighbours.
-    static let sectionTerracotta = dynamic(dark: 0xC4603F, light: 0xB5512F)
-    static let sectionGreen = dynamic(dark: 0x6E8E69, light: 0x56764F)
-    static let sectionBlue = dynamic(dark: 0x4F6A9B, light: 0x48639A)
-    static let sectionYellow = dynamic(dark: 0xC89A45, light: 0x96701F)
+    static let sectionTerracotta = dynamic(dark: 0xC2603F, light: 0xB5512F)
+    static let sectionGreen = dynamic(dark: 0x6E8B6A, light: 0x56764F)
+    static let sectionBlue = dynamic(dark: 0x4D6A9A, light: 0x48639A)
+    static let sectionYellow = dynamic(dark: 0xC99A45, light: 0x96701F)
     /// Behind a letter standing in for a site's icon.
     static let frameTile = dynamic(dark: 0x3A3F47, light: 0x6E737C)
 
@@ -71,7 +78,7 @@ extension Color {
     }
 }
 
-nonisolated private extension NSAppearance {
+nonisolated extension NSAppearance {
     var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
 }
 

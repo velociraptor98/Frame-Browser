@@ -63,6 +63,7 @@ struct BrowserView: View {
             let section = browser.currentSection
             if hover.highlight != nil { hover.dismiss() } else { hover.show(section, highlight: SectionCard.firstHighlight(in: section)) }
         }
+        .onChange(of: browser.savedRequest) { hover.show(tab, for: Motion.savedTime) }
         .onChange(of: tab.isEmpty) { _, isEmpty in
             // The start page's tab has begun to load something.
             if !isEmpty, !browser.isEditingAddress { focusPage() }
@@ -102,7 +103,7 @@ struct BrowserView: View {
         return ZStack {
             WebView(tab: tab, onPointerMove: pointerMoved)
             Group {
-                if tab.isEmpty { StartView().transition(.opacity) }
+                if tab.isEmpty { StartView(section: browser.currentSection).id(browser.currentSection.number).transition(.opacity) }
                 if let error = tab.loadError { ErrorView(error: error, tab: tab).transition(.opacity) }
             }
             .animation(Motion.ease(Motion.pageFade), value: tab.id)

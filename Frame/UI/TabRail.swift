@@ -260,13 +260,29 @@ struct FaviconView: View {
     let size: CGFloat
 
     var body: some View {
+        if let error = tab.loadError, error.url != nil {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: size * 0.8))
+                .foregroundStyle(Color.frameText)
+                .frame(width: size, height: size)
+        } else {
+            SiteIcon(image: tab.favicon, address: tab.displayAddress, size: size)
+        }
+    }
+}
+
+struct SiteIcon: View {
+    let image: CGImage?
+    /// Its first letter stands in for a missing icon.
+    let address: String
+    let size: CGFloat
+
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: size / 4, style: .circular)
         Group {
-            if let error = tab.loadError, error.url != nil {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: size * 0.8))
-            } else if let icon = tab.favicon {
-                Image(decorative: icon, scale: 1).resizable().interpolation(.high).scaledToFit().clipShape(shape)
-            } else if let letter = tab.displayAddress.first, letter.isLetter || letter.isNumber {
+            if let image {
+                Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit().clipShape(shape)
+            } else if let letter = address.first, letter.isLetter || letter.isNumber {
                 Text(String(letter).uppercased())
                     .font(.system(size: size * 0.6, weight: .bold))
                     .foregroundStyle(.white)

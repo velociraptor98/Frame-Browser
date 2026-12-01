@@ -1,12 +1,7 @@
 {
   "images": [
     {
-      "filename": "logo@1x.png",
-      "idiom": "mac",
-      "scale": "1x"
-    },
-    {
-      "filename": "logo@2x.png",
+      "filename": "stroke@2x.png",
       "idiom": "mac",
       "scale": "2x"
     }

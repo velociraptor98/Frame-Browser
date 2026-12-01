@@ -6,9 +6,6 @@
       "scale": "2x"
     }
   ],
-  "properties": {
-    "compression-type": "lossy"
-  },
   "info": {
     "author": "xcode",
     "version": 1
