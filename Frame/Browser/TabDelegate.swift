@@ -184,8 +184,9 @@ extension TabDelegate: WKUIDelegate {
     }
 
     func webViewDidClose(_ webView: WKWebView) {
-        // A page may close its own tab, but not the window.
-        guard let tab, let browser = tab.browser, browser.tabs.count > 1 else { return }
+        // A page may close its own tab, but not the window, nor take the user to another section.
+        guard let tab, let browser = tab.browser, let section = browser.section(of: tab),
+              section !== browser.currentSection || section.tabs.count > 1 else { return }
         browser.close(tab)
     }
 

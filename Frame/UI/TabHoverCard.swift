@@ -2,60 +2,82 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Decides which tab's card is showing. The card waits briefly before opening, switches at once
-/// between icons, and lingers long enough to move the pointer onto it.
+/// Decides which card is showing: a tab's or a section's. The card waits briefly before opening,
+/// switches at once between buttons, and lingers long enough to move the pointer onto it.
 @Observable
 final class TabHover {
-    private(set) var tabID: BrowserTab.ID?
-    /// The row under the pointer, close button included.
-    private(set) var rowID: BrowserTab.ID?
-    var frames: [BrowserTab.ID: CGRect] = [:]
+    enum Target: Hashable {
+        case tab(BrowserTab.ID)
+        case section(Int)
+    }
+
+    /// Whose card is showing.
+    private(set) var shown: Target?
+    /// What in the rail is under the pointer, close button included.
+    private(set) var row: Target?
+    var frames: [Target: CGRect] = [:]
+    /// The row of a section's card that the keyboard is on; `nil` while the pointer is in charge.
+    var highlight: Int?
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var rowExit: Task<Void, Never>?
 
-    func enteredRow(_ id: BrowserTab.ID) {
+    func enteredRow(_ target: Target) {
         rowExit?.cancel()
-        if rowID != id { rowID = id }
-        entered(id)
+        if row != target { row = target }
+        entered(target)
     }
 
     /// Deferred, because the pointer may have moved between the row and its close button.
-    func leftRow(_ id: BrowserTab.ID) {
-        guard rowID == id else { return }
+    func leftRow(_ target: Target) {
+        guard row == target else { return }
         rowExit?.cancel()
         rowExit = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(30))
             guard let self, !Task.isCancelled else { return }
-            rowID = nil
+            row = nil
         }
         left()
     }
 
-    private func entered(_ id: BrowserTab.ID) {
-        if tabID != nil {
+    private func entered(_ target: Target) {
+        if shown != nil {
             pending?.cancel()
-            tabID = id
+            highlight = nil
+            shown = target
         } else {
-            schedule(after: .milliseconds(500)) { $0.tabID = id }
+            schedule(after: .milliseconds(500)) { $0.shown = target }
         }
     }
 
     func enteredCard() { pending?.cancel() }
 
-    func left() { schedule(after: .milliseconds(220)) { $0.tabID = nil } }
+    func left() {
+        guard highlight == nil else { return } // the keyboard's card stays
+        schedule(after: .milliseconds(220)) { $0.shown = nil }
+    }
 
     func dismiss() {
         pending?.cancel()
-        tabID = nil
+        shown = nil
+        highlight = nil
     }
 
-    /// Called when tabs change rather than when rows disappear: the list also drops and re-creates
-    /// the rows of open tabs, and wouldn't report their positions again.
+    /// Opens a section's card for the keyboard.
+    func show(_ section: TabSection, highlight: Int) {
+        pending?.cancel()
+        shown = .section(section.number)
+        self.highlight = highlight
+    }
+
+    /// Called when tabs change rather than when rows disappear, as a row may come and go.
     func keepOnly(_ open: [BrowserTab.ID]) {
         let open = Set(open)
-        frames = frames.filter { open.contains($0.key) }
-        if let rowID, !open.contains(rowID) { self.rowID = nil }
-        if let tabID, !open.contains(tabID) { dismiss() }
+        func isGone(_ target: Target?) -> Bool {
+            if case .tab(let id) = target { !open.contains(id) } else { false }
+        }
+        frames = frames.filter { !isGone($0.key) }
+        if isGone(row) { row = nil }
+        if isGone(shown) { dismiss() }
     }
 
     private func schedule(after delay: Duration, _ change: @escaping (TabHover) -> Void) {
@@ -68,44 +90,44 @@ final class TabHover {
     }
 }
 
-/// Puts a tab's card beside its icon, with the arrow level with the icon even where the card has to
-/// move to stay inside the window.
-struct TabHoverPopover: View {
-    /// Arrow below the card's top edge, unless the card had to move.
-    private static let arrowY: CGFloat = 29
-    private static let margin: CGFloat = 8
-    /// Between the rail and the card.
-    private static let railGap: CGFloat = 10
-
-    let tab: BrowserTab
+/// Puts a card beside its button in the rail, with the arrow level with the button even where the
+/// card has to move to stay inside the window.
+struct HoverPopover<Card: View>: View {
     let hover: TabHover
-    /// The tab's icon and the window, in the same coordinates.
-    let icon: CGRect
+    /// The button and the window, in the same coordinates.
+    let button: CGRect
     let available: CGFloat
+    /// Gets where the arrow goes, and how tall the card may be.
+    @ViewBuilder let card: (_ arrowY: CGFloat, _ maxHeight: CGFloat) -> Card
     @State private var height: CGFloat = 0
     @State private var isShown = false
 
     var body: some View {
-        let top = max(Self.margin, min(icon.midY - Self.arrowY, available - height - Self.margin))
-        TabHoverCard(tab: tab, arrowY: icon.midY - top)
+        /// Arrow below the card's top edge, unless the card had to move.
+        let arrowY: CGFloat = 29
+        let margin: CGFloat = 8
+        /// Between the rail and the card.
+        let railGap: CGFloat = 10
+        let top = max(margin, min(button.midY - arrowY, available - height - margin))
+        card(button.midY - top, available - 2 * margin)
             .fixedSize()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .scaleEffect(
                 isShown || Motion.isReduced ? 1 : 0.88,
-                anchor: UnitPoint(x: 0, y: height > 0 ? (icon.midY - top) / height : 0.4))
+                anchor: UnitPoint(x: 0, y: height > 0 ? (button.midY - top) / height : 0.4))
             .opacity(isShown || Motion.isReduced ? 1 : 0)
             .onAppear { withAnimation(Motion.previewIn) { isShown = true } }
-            // A transparent strip, so the pointer can cross from the icon without closing the card.
-            .padding(.leading, Metrics.gap + Metrics.railWidth + Self.railGap - PopoverShape.arrow - icon.maxX)
+            // A transparent strip, so the pointer can cross from the button without closing the card.
+            .padding(.leading, Metrics.gap + Metrics.railWidth + railGap - PopoverShape.arrow - button.maxX)
             .contentShape(.rect)
             .onHover { inside in
                 if inside { hover.enteredCard() } else { hover.left() }
             }
-            .offset(x: icon.maxX, y: top)
+            .offset(x: button.maxX, y: top)
     }
 }
 
-private struct TabHoverCard: View {
+struct TabHoverCard: View {
     let tab: BrowserTab
     let arrowY: CGFloat
 
@@ -131,21 +153,28 @@ private struct TabHoverCard: View {
         }
         .padding(EdgeInsets(top: 14, leading: 15, bottom: 12, trailing: 12.5))
         .frame(width: 300)
-        .padding(.leading, PopoverShape.arrow)
-        .foregroundStyle(Color.frameText)
-        .background {
-            let shape = PopoverShape(arrowY: arrowY)
-            ZStack {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(Color.framePopover)
-                shape.stroke(Color.overlay(0.16, light: 0.12), lineWidth: 0.5)
-            }
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.4), radius: 0.5)
-            .shadow(color: .black.opacity(0.4), radius: 24, y: 16)
-        }
+        .popoverCard(arrowY: arrowY)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tab details")
+    }
+}
+
+extension View {
+    /// The surface of a card, with its arrow.
+    func popoverCard(arrowY: CGFloat) -> some View {
+        padding(.leading, PopoverShape.arrow)
+            .foregroundStyle(Color.frameText)
+            .background {
+                let shape = PopoverShape(arrowY: arrowY)
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(Color.framePopover)
+                    shape.stroke(Color.overlay(0.16, light: 0.12), lineWidth: 0.5)
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.4), radius: 0.5)
+                .shadow(color: .black.opacity(0.4), radius: 24, y: 16)
+            }
     }
 }
 
@@ -211,7 +240,7 @@ private struct ConfirmingButton: View {
     }
 }
 
-/// A rounded rectangle with an arrow on its left, pointing at a tab.
+/// A rounded rectangle with an arrow on its left, pointing at a button in the rail.
 nonisolated struct PopoverShape: Shape {
     /// How far the arrow sticks out.
     static let arrow: CGFloat = 8
@@ -244,6 +273,11 @@ struct TabActions: View {
         Button("Reload", systemImage: "arrow.clockwise", action: tab.reload).disabled(tab.isEmpty)
         Button("Copy Link", systemImage: "link", action: tab.copyLink).disabled(tab.url == nil)
         Button("Duplicate Tab", systemImage: "plus.square.on.square") { browser.duplicate(tab) }.disabled(tab.url == nil)
+        Menu("Move to Section", systemImage: "square.grid.2x2") {
+            ForEach(browser.sections.filter { !$0.contains(tab) }) { section in
+                Button(section.name) { browser.move(tab, to: section) }
+            }
+        }
         Divider()
         Button("Close Tab", systemImage: "xmark") { browser.close(tab) }
         Button("Close Other Tabs", systemImage: "rectangle.stack.badge.minus") { browser.closeOthers(than: tab) }

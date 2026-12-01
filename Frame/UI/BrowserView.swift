@@ -3,7 +3,7 @@ import SwiftUI
 /// One browser window: the tab rail and the page, side by side in a frame. The toolbar floats over
 /// the top of the page when the pointer reaches the top edge or the address is being edited.
 struct BrowserView: View {
-    @State private var browser: BrowserModel
+    @State private var window: WindowModel
     @State private var hover = TabHover()
     @State private var isPointerAtTop = false
     @State private var isPointerOnTopBorder = false
@@ -13,8 +13,10 @@ struct BrowserView: View {
     @State private var isFullScreen = false
 
     init(isPrivate: Bool = false) {
-        _browser = State(initialValue: isPrivate ? .makePrivate() : BrowserModel())
+        _window = State(initialValue: WindowModel(isPrivate: isPrivate))
     }
+
+    private var browser: BrowserModel { window.browser }
 
     private var tab: BrowserTab { browser.selectedTab }
     private var showsToolbar: Bool {
@@ -22,7 +24,7 @@ struct BrowserView: View {
     }
     private var isPointerOnContentInTitlebar: Bool {
         if isPointerOnPageTop, !isPointerOverToolbar { return true }
-        guard let row = hover.rowID.flatMap({ hover.frames[$0] }) else { return false }
+        guard let row = hover.row.flatMap({ hover.frames[$0] }) else { return false }
         return row.minY < WindowChrome.titlebarHeight
     }
     /// The first window button's left edge, and the middle of the toolbar.
@@ -54,11 +56,16 @@ struct BrowserView: View {
             if isEditing { hover.dismiss() } else { focusPage() }
         }
         .onChange(of: browser.tabs.map(\.id)) { _, open in hover.keepOnly(open) }
+        .onChange(of: browser.tabListRequest) {
+            let section = browser.currentSection
+            if hover.highlight != nil { hover.dismiss() } else { hover.show(section, highlight: SectionCard.firstHighlight(in: section)) }
+        }
         .onChange(of: tab.isEmpty) { _, isEmpty in
             // The start page's tab has begun to load something.
             if !isEmpty, !browser.isEditingAddress { focusPage() }
         }
         .onChange(of: tab.id) {
+            if hover.highlight != nil { hover.dismiss() }
             if !browser.isEditingAddress { focusPage() }
         }
     }
@@ -106,16 +113,27 @@ struct BrowserView: View {
     private var hoverCard: some View {
         GeometryReader { geometry in
             let origin = geometry.frame(in: .global).origin
-            if let tab = browser.tabs.first(where: { $0.id == hover.tabID }), let icon = hover.frames[tab.id] {
-                TabHoverPopover(
-                    tab: tab, hover: hover, icon: icon.offsetBy(dx: -origin.x, dy: -origin.y),
-                    available: geometry.size.height)
+            if let shown = hover.shown, let button = hover.frames[shown]?.offsetBy(dx: -origin.x, dy: -origin.y) {
+                Group {
+                    switch shown {
+                    case .tab(let id):
+                        if let tab = browser.tabs.first(where: { $0.id == id }) {
+                            HoverPopover(hover: hover, button: button, available: geometry.size.height) { arrowY, _ in
+                                TabHoverCard(tab: tab, arrowY: arrowY)
+                            }
+                        }
+                    case .section(let number):
+                        HoverPopover(hover: hover, button: button, available: geometry.size.height) { arrowY, maxHeight in
+                            SectionCard(section: browser.sections[number - 1], hover: hover, arrowY: arrowY, available: maxHeight)
+                        }
+                    }
+                }
                 .transition(.asymmetric(
                     insertion: .identity, // it makes its own entrance, out of its arrow
                     removal: .scale(scale: 0.97, anchor: .leading).combined(with: .opacity)))
             }
         }
-        .animation(Motion.previewOut, value: hover.tabID == nil)
+        .animation(Motion.previewOut, value: hover.shown == nil)
     }
 
     /// Returns the keyboard to the page. On the start page the address field has it.
@@ -134,6 +152,15 @@ struct BrowserView: View {
         default: isPointerAtTop = false
         }
     }
+}
+
+/// SwiftUI makes the view more often than it shows it, and throws the rest away. A browser comes
+/// with a web view, so it waits until it is needed.
+private final class WindowModel {
+    private let isPrivate: Bool
+    private(set) lazy var browser: BrowserModel = isPrivate ? .makePrivate() : BrowserModel()
+
+    init(isPrivate: Bool) { self.isPrivate = isPrivate }
 }
 
 private struct ErrorView: View {

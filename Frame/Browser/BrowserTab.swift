@@ -71,6 +71,11 @@ final class BrowserTab: Identifiable {
         installRules(for: nil)
     }
 
+    /// A tab that was never shut down.
+    isolated deinit {
+        if let webView { HidingScript.remove(from: webView.configuration.userContentController) }
+    }
+
     var isEmpty: Bool { url == nil && !isLoading && loadError == nil }
 
     /// With no history of its own, going back from a page-opened tab returns to its opener.
@@ -183,6 +188,7 @@ final class BrowserTab: Identifiable {
         faviconTask?.cancel()
         observations.forEach { $0.invalidate() }
         observations = []
+        HidingScript.remove(from: webView.configuration.userContentController)
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         opener = nil
@@ -193,8 +199,12 @@ final class BrowserTab: Identifiable {
         webView.closeAllMediaPresentations(completionHandler: nil) // full screen, picture in picture
         webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
         webView.removeFromSuperview()
-        // Replaces the page, which stops its scripts and connections as well.
-        webView.load(URLRequest(url: URL(string: "about:blank")!))
+        // The page ends with the web view. If something still holds on to that, it gets replaced, which
+        // stops its scripts and connections. Not right away: WebKit would leak its history entry.
+        Task { [weak webView] in
+            try? await Task.sleep(for: .seconds(1))
+            webView?.load(URLRequest(url: URL(string: "about:blank")!))
+        }
     }
 
     /// The page itself moved on while the user's address was loading.

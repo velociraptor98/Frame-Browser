@@ -5,22 +5,22 @@ import Testing
 @MainActor
 struct TabHoverTests {
     @Test func opensOnlyOnceThePointerRests() async throws {
-        let hover = TabHover(), id = UUID()
-        hover.enteredRow(id)
-        #expect(hover.rowID == id)
-        #expect(hover.tabID == nil)
+        let hover = TabHover(), target = TabHover.Target.tab(UUID())
+        hover.enteredRow(target)
+        #expect(hover.row == target)
+        #expect(hover.shown == nil)
         try await Task.sleep(for: .milliseconds(150))
-        #expect(hover.tabID == nil)
-        for _ in 0..<100 where hover.tabID == nil { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(hover.tabID == id)
+        #expect(hover.shown == nil)
+        for _ in 0..<100 where hover.shown == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(hover.shown == target)
     }
 
     @Test func passingOverATabOpensNothing() async throws {
-        let hover = TabHover(), id = UUID()
-        hover.enteredRow(id)
-        hover.leftRow(id)
+        let hover = TabHover(), target = TabHover.Target.tab(UUID())
+        hover.enteredRow(target)
+        hover.leftRow(target)
         try await Task.sleep(for: .milliseconds(900))
-        #expect(hover.tabID == nil)
-        #expect(hover.rowID == nil)
+        #expect(hover.shown == nil)
+        #expect(hover.row == nil)
     }
 }
