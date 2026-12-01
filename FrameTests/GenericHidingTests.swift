@@ -110,6 +110,25 @@ struct GenericHidingTests {
         #expect(result == ["none", "block"])
     }
 
+    /// What the script remembers is limited, and forgetting it changes nothing on the page.
+    @Test func keepsHidingOnPagesThatNeverRunOutOfNames() async throws {
+        let webView = try await page(
+            "<p class='ad-box'>1</p><p class='innocent'>2</p><i id=i></i><p id=late>3</p>", filtering: Self.names.union([".innocent"]))
+        let result = try await run("""
+            for (let round = 0; round < 25; round++) {
+                for (let n = 0; n < 1000; n++) { const e = document.createElement('b'); e.className = 'n' + round + '-' + n; i.append(e); }
+                await new Promise(r => setTimeout(r, 0));
+                i.replaceChildren();
+            }
+            await new Promise(r => setTimeout(r, 300));
+            late.className = 'ad-box late';
+            const again = document.createElement('p'); again.className = 'innocent'; document.body.append(again);
+            await new Promise(r => setTimeout(r, 0));
+            return [...document.querySelectorAll('p')].map(e => getComputedStyle(e).display).join(' ')
+            """, in: webView)
+        #expect(result == "none block none block")
+    }
+
     @Test func respectsStrictContentPolicies() async throws {
         let webView = try await page("<meta http-equiv=Content-Security-Policy content=\"style-src 'none'\"><p class='ad-box'>1</p>")
         #expect(try await displays([".ad-box"], in: webView) == ["none"])

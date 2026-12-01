@@ -31,30 +31,12 @@ nonisolated enum FilterListUpdater {
     }
 
     private static func download(_ list: FilterList) async -> String? {
-        guard let (bytes, response) = try? await session.bytes(from: list.source, delegate: SameHost(list.source)),
-              (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength < Int64(maximumBytes)
-        else { return nil }
-        var data = Data()
-        data.reserveCapacity(4 * 1024 * 1024)
-        do {
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count >= maximumBytes { return nil } // rather than filling the disk
-            }
-        } catch { return nil }
+        let source = list.source
+        let data = await LimitedDownload.data(from: source, session: session, maximumBytes: maximumBytes) {
+            $0.scheme == "https" && $0.asciiHost == source.asciiHost
+        }
+        guard let data else { return nil }
         guard let text = String(data: data, encoding: .utf8), FilterList.isPlausible(text) else { return nil }
         return text
-    }
-
-    private final class SameHost: NSObject, URLSessionTaskDelegate {
-        private let source: URL
-        init(_ source: URL) { self.source = source }
-
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-            newRequest request: URLRequest
-        ) async -> URLRequest? {
-            request.url?.scheme == "https" && request.url?.asciiHost == source.asciiHost ? request : nil
-        }
     }
 }

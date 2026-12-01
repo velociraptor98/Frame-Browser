@@ -54,11 +54,23 @@ struct BrowserCommands: Commands {
             Button("Previous Tab") { browser?.selectTab(offset: -1) }
                 .keyboardShortcut("{")
             Divider()
-            ForEach(1..<10) { number in
-                // As in Safari, 9 is always the last tab.
-                Button(number == 9 ? "Last Tab" : "Tab \(number)") { browser?.selectTab(number: number) }
+            Menu("Move Tab to Section") {
+                ForEach(1...TabSection.count, id: \.self) { number in
+                    Button("Section \(number)") {
+                        if let browser { browser.move(browser.selectedTab, to: browser.sections[number - 1]) }
+                    }
+                }
+            }
+        }
+
+        CommandMenu("Section") {
+            ForEach(1...TabSection.count, id: \.self) { number in
+                Button("Section \(number)") { browser?.selectSection(number: number) }
                     .keyboardShortcut(KeyEquivalent(Character(String(number))))
             }
+            Divider()
+            Button("Show Tabs in Section") { browser?.toggleTabList() }
+                .keyboardShortcut("|") // ⇧⌘\, which Shift turns into a bar
         }
     }
 

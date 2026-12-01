@@ -83,7 +83,7 @@ nonisolated struct GenericHiding: Codable, Equatable, Sendable {
             ? Uint8Array.fromBase64("{filter}")
             : Uint8Array.from(atob("{filter}"), c => c.charCodeAt(0));
         const mask = filter.length * 8 - 1;
-        const values = new Set(), ids = new Set(), classes = new Set(), hidden = new Set();
+        const values = new Set(), ids = new Set(), classes = new Set(), hidden = new Set(), refused = new Set();
         let sheet = null, found = [];
 
         function mayHide(name) {
@@ -103,19 +103,21 @@ nonisolated struct GenericHiding: Codable, Equatable, Sendable {
             }
             return true;
         }
+        // Forgets everything now and then: some pages make up new names for as long as they are open.
+        function isNew(set, value) {
+            if (set.has(value)) return false;
+            if (set.size >= 20000) set.clear();
+            set.add(value);
+            return true;
+        }
+        function check(name) {
+            if (!hidden.has(name) && !refused.has(name) && mayHide(name)) found.push(name);
+        }
         function look(element) {
             const id = element.id, value = element.getAttribute("class");
-            if (id && typeof id === "string" && !ids.has(id)) {
-                ids.add(id);
-                if (mayHide("#" + id)) found.push("#" + id);
-            }
-            if (value && !values.has(value)) {
-                values.add(value);
-                for (const name of value.split(/[ \t\n\f\r]+/)) {
-                    if (!name || classes.has(name)) continue;
-                    classes.add(name);
-                    if (mayHide("." + name)) found.push("." + name);
-                }
+            if (id && typeof id === "string" && isNew(ids, id)) check("#" + id);
+            if (value && isNew(values, value)) {
+                for (const name of value.split(/[ \t\n\f\r]+/)) if (name && isNew(classes, name)) check("." + name);
             }
         }
         function scan(root) {
@@ -142,7 +144,10 @@ nonisolated struct GenericHiding: Codable, Equatable, Sendable {
             const listed = new Set(await webkit.messageHandlers["{handler}"].postMessage(names).catch(() => names));
             const wrong = names.filter(name => !listed.has(name));
             if (!wrong.length) return;
-            for (const name of wrong) hidden.delete(name);
+            for (const name of wrong) {
+                hidden.delete(name);
+                isNew(refused, name);
+            }
             sheet.replaceSync([...hidden].map(rule).join(""));
         }
 
@@ -188,6 +193,8 @@ final class HidingScript: NSObject, WKScriptMessageHandlerWithReply {
         controller.addScriptMessageHandler(self, contentWorld: Self.world, name: GenericHiding.handlerName)
     }
 
+    /// Also needed once a page is done with: WebKit's handler and the controller it is for keep each
+    /// other alive.
     static func remove(from controller: WKUserContentController) {
         controller.removeAllUserScripts()
         controller.removeScriptMessageHandler(forName: GenericHiding.handlerName, contentWorld: world)

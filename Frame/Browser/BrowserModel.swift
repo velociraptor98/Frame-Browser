@@ -9,13 +9,22 @@ final class BrowserModel {
     /// Where this window's pages keep their data.
     @ObservationIgnored private(set) var context: BrowsingContext
     let isPrivate: Bool
-    private(set) var tabs: [BrowserTab]
-    private(set) var selectedTab: BrowserTab
+    let sections = (1...TabSection.count).map { TabSection(number: $0) }
+    /// The section on display, which always has a tab.
+    private(set) var currentSection: TabSection
+    /// Latest first.
+    @ObservationIgnored private var recentSections: [TabSection]
+
+    /// The tabs on display, which are those of the current section.
+    var tabs: [BrowserTab] { currentSection.tabs }
+    var selectedTab: BrowserTab { currentSection.selectedTab! }
 
     /// Whether the address field is being edited, which keeps the address panel open.
     var isEditingAddress = false
     /// Bumped on every ⌘L so the field refocuses and reselects even when already open.
     private(set) var addressFocusRequest = 0
+    /// Bumped to show or hide the current section's list of tabs.
+    private(set) var tabListRequest = 0
 
     /// A window that shares its data with the other normal ones.
     convenience init(profile: BrowsingProfile = .shared) {
@@ -28,10 +37,9 @@ final class BrowserModel {
     private init(context: BrowsingContext) {
         self.context = context
         isPrivate = context.isPrivate
-        let tab = BrowserTab(context: context)
-        tabs = [tab]
-        selectedTab = tab
-        tab.browser = self
+        currentSection = sections[0]
+        recentSections = sections
+        currentSection.insert(makeTab(), after: nil)
     }
 
     // MARK: Address
@@ -48,11 +56,9 @@ final class BrowserModel {
 
     // MARK: Tabs
 
-    func newTab() {
-        insert(BrowserTab(context: context), after: tabs.last) // the start page is ready for typing
-    }
+    func newTab() { insert(makeTab(), after: tabs.last) } // the start page is ready for typing
 
-    /// Adds a tab for a window opened by a page, and shows it.
+    /// Adds a tab for a window opened by a page, and shows it unless that page is in another section.
     func addTab(openedBy opener: BrowserTab, configuration: WKWebViewConfiguration) -> BrowserTab {
         let tab = BrowserTab(context: context, configuration: configuration, opener: opener)
         insert(tab, after: opener)
@@ -61,15 +67,17 @@ final class BrowserModel {
 
     func duplicate(_ tab: BrowserTab) {
         guard let url = tab.url else { return }
-        let copy = BrowserTab(context: context)
+        let copy = makeTab()
         insert(copy, after: tab)
         copy.open(.visit(url))
     }
 
+    /// Shows a tab, whichever section it is in.
     func select(_ tab: BrowserTab) {
-        guard tab !== selectedTab, tabs.contains(where: { $0 === tab }) else { return }
+        guard tab !== selectedTab, let section = section(of: tab) else { return }
         isEditingAddress = false
-        selectedTab = tab
+        section.select(tab)
+        select(section)
     }
 
     /// Moves the selection, wrapping around.
@@ -78,34 +86,78 @@ final class BrowserModel {
         select(tabs[(index + offset + tabs.count) % tabs.count])
     }
 
-    /// 1-based; 9 means the last tab.
-    func selectTab(number: Int) {
-        if number == 9 { select(tabs[tabs.count - 1]) } else if tabs.indices.contains(number - 1) { select(tabs[number - 1]) }
-    }
-
-    /// Closes a tab. Closing the last one closes the window.
+    /// Closes a tab. Closing a section's last one goes back to the section used before, or closes
+    /// the window when there is nothing in the others.
     func close(_ tab: BrowserTab) {
-        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
-        guard tabs.count > 1 else {
-            tab.webView?.window?.performClose(nil)
-            return
-        }
-        tabs.remove(at: index)
-        if selectedTab === tab {
-            let opener = tab.opener.flatMap { opener in tabs.first { $0 === opener } }
+        guard let section = section(of: tab) else { return }
+        if section === currentSection, section.tabs.count == 1 {
+            guard let next = recentSections.first(where: { $0 !== section && $0.hasPages }) else {
+                tab.webView?.window?.performClose(nil)
+                return
+            }
+            select(next)
+        } else if tab === selectedTab {
             isEditingAddress = false
-            selectedTab = opener ?? tabs[min(index, tabs.count - 1)]
         }
+        section.remove(tab)
         shutDown([tab])
     }
 
+    /// Closes the other tabs of its section.
     func closeOthers(than tab: BrowserTab) {
-        guard tabs.contains(where: { $0 === tab }) else { return }
+        guard let section = section(of: tab) else { return }
         select(tab)
-        let others = tabs.filter { $0 !== tab }
-        tabs = [tab]
+        let others = section.tabs.filter { $0 !== tab }
+        section.replaceTabs(with: tab)
         shutDown(others)
     }
+
+    // MARK: Sections
+
+    func section(of tab: BrowserTab) -> TabSection? { sections.first { $0.contains(tab) } }
+
+    func select(_ section: TabSection) {
+        guard section !== currentSection else { return }
+        if section.tabs.isEmpty { section.insert(makeTab(), after: nil) }
+        isEditingAddress = false
+        currentSection = section
+        recentSections.removeAll { $0 === section }
+        recentSections.insert(section, at: 0)
+    }
+
+    /// 1-based.
+    func selectSection(number: Int) {
+        if sections.indices.contains(number - 1) { select(sections[number - 1]) }
+    }
+
+    func newTab(in section: TabSection) {
+        let hadPages = section.hasPages
+        select(section)
+        if hadPages { newTab() } // otherwise it shows its start page
+    }
+
+    /// Shows or hides the current section's list of tabs.
+    func toggleTabList() {
+        isEditingAddress = false
+        tabListRequest += 1
+    }
+
+    /// Adds a tab to the end of another section, without going there.
+    func move(_ tab: BrowserTab, to section: TabSection) {
+        guard let source = self.section(of: tab), source !== section else { return }
+        if tab === selectedTab { isEditingAddress = false }
+        unlinkChildren(of: tab)
+        tab.opener = nil
+        // The section on display is never empty.
+        if source === currentSection, source.tabs.count == 1 { source.insert(makeTab(), after: tab) }
+        source.remove(tab)
+        let blank = section.hasPages ? [] : section.tabs
+        section.insert(tab, after: section.tabs.last)
+        blank.forEach(section.remove)
+        shutDown(blank)
+    }
+
+    // MARK: Closing
 
     /// The window is closing. SwiftUI may keep this model around, so leave it empty, and let go of
     /// a private window's data.
@@ -114,32 +166,41 @@ final class BrowserModel {
     /// Closes every tab, leaving an empty one.
     func reset(to context: BrowsingContext) {
         self.context = context
-        let closing = tabs
-        let blank = BrowserTab(context: context)
-        blank.browser = self
-        tabs = [blank]
-        selectedTab = blank
+        let closing = sections.flatMap(\.tabs)
         isEditingAddress = false
+        currentSection = sections[0]
+        recentSections = sections
+        for section in sections { section.replaceTabs(with: section === currentSection ? makeTab() : nil) }
         shutDown(closing)
     }
 
     private func shutDown(_ closing: [BrowserTab]) {
         for tab in closing {
-            // Tabs it opened can no longer go back to it.
-            for child in tabs where child.opener === tab { child.opener = nil }
+            unlinkChildren(of: tab)
             tab.shutDown()
         }
     }
 
-    func moveTabs(from source: IndexSet, to destination: Int) {
-        tabs.move(fromOffsets: source, toOffset: destination)
+    /// Tabs it opened can no longer go back to it.
+    private func unlinkChildren(of tab: BrowserTab) {
+        for child in sections.flatMap(\.tabs) where child.opener === tab { child.opener = nil }
     }
 
+    func moveTabs(from source: IndexSet, to destination: Int) {
+        currentSection.move(from: source, to: destination)
+    }
+
+    private func makeTab() -> BrowserTab {
+        let tab = BrowserTab(context: context)
+        tab.browser = self
+        return tab
+    }
+
+    /// Into the neighbour's section, where it is selected.
     private func insert(_ tab: BrowserTab, after neighbour: BrowserTab?) {
         tab.browser = self
-        let index = tabs.firstIndex { $0 === neighbour }.map { $0 + 1 } ?? tabs.endIndex
-        tabs.insert(tab, at: index)
-        isEditingAddress = false
-        selectedTab = tab
+        let section = neighbour.flatMap(section(of:)) ?? currentSection
+        if section === currentSection { isEditingAddress = false }
+        section.insert(tab, after: neighbour)
     }
 }

@@ -81,18 +81,9 @@ nonisolated enum FaviconLoader {
     }
 
     private static func download(_ url: URL, page: URL, session: URLSession) async -> CGImage? {
-        guard let (bytes, response) = try? await session.bytes(from: url, delegate: RedirectGuard(page: page)),
-              let response = response as? HTTPURLResponse, response.statusCode == 200,
-              response.expectedContentLength <= maximumBytes // -1 when unknown
-        else { return nil }
-        var data = Data()
-        do {
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count > maximumBytes { return nil }
-            }
-        } catch { return nil }
-        return decode(data)
+        // Redirects follow the same rules.
+        let data = await LimitedDownload.data(from: url, session: session, maximumBytes: maximumBytes) { isAllowed($0, page: page) }
+        return data.flatMap(decode)
     }
 
     /// Only the formats icons come in. ImageIO knows dozens more, all decoded in Frame's own process.
@@ -120,19 +111,5 @@ nonisolated enum FaviconLoader {
     private static func size(_ source: CGImageSource, _ index: Int) -> (width: Int, height: Int) {
         let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
         return (properties?[kCGImagePropertyPixelWidth] as? Int ?? 0, properties?[kCGImagePropertyPixelHeight] as? Int ?? 0)
-    }
-
-    /// Applies the same address rules to redirects.
-    private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
-        let page: URL
-        init(page: URL) { self.page = page }
-
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-            newRequest request: URLRequest
-        ) async -> URLRequest? {
-            guard let url = request.url, FaviconLoader.isAllowed(url, page: page) else { return nil }
-            return request
-        }
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WebKit
 @testable import Frame
 
 struct BrowserModelTests {
@@ -16,22 +17,18 @@ struct BrowserModelTests {
     @Test func closingSelectsANeighbour() {
         let browser = BrowserModel()
         browser.newTab(); browser.newTab()
-        browser.selectTab(number: 2)
+        browser.select(browser.tabs[1])
         browser.close(browser.selectedTab)
         #expect(browser.tabs.count == 2)
         #expect(browser.selectedTab === browser.tabs[1])
     }
 
-    @Test func selectionWrapsAndIgnoresMissingNumbers() {
+    @Test func selectionWraps() {
         let browser = BrowserModel()
         browser.newTab(); browser.newTab()
         browser.selectTab(offset: 1)
         #expect(browser.selectedTab === browser.tabs[0])
         browser.selectTab(offset: -1)
-        #expect(browser.selectedTab === browser.tabs[2])
-        browser.selectTab(number: 7)
-        #expect(browser.selectedTab === browser.tabs[2])
-        browser.selectTab(number: 1); browser.selectTab(number: 9)
         #expect(browser.selectedTab === browser.tabs[2])
     }
 
@@ -102,5 +99,55 @@ struct TabShutdownTests {
         browser.close(tab)
         #expect(tab.webView == nil)
         #expect(browser.tabs.count == 1)
+    }
+}
+
+/// Nothing a tab leaves behind may stay in memory.
+struct TabMemoryTests {
+    /// Waits for what WebKit releases a little later.
+    private func isGone(_ object: () -> AnyObject?) async throws -> Bool {
+        for _ in 0..<100 where object() != nil { try await Task.sleep(for: .milliseconds(50)) }
+        return object() == nil
+    }
+
+    @Test func closedTabsLeaveNothing() async throws {
+        let browser = BrowserModel.makePrivate()
+        browser.newTab()
+        weak var tab: BrowserTab?, webView: WKWebView?, controller: WKUserContentController?
+        do {
+            let closing = browser.selectedTab
+            #expect(await closing.prepare())
+            closing.installRules(for: URL(string: "https://example.com"))
+            #expect(closing.installedRules?.hides == true)
+            (tab, webView) = (closing, closing.webView)
+            controller = webView?.configuration.userContentController
+            browser.close(closing)
+        }
+        #expect(try await isGone { controller })
+        #expect(try await isGone { webView })
+        #expect(try await isGone { tab })
+    }
+
+    @Test func aBrowserThatIsNeverShownLeavesNothing() async throws {
+        weak var model: BrowserModel?, controller: WKUserContentController?
+        do {
+            let browser = BrowserModel.makePrivate()
+            #expect(await browser.selectedTab.prepare())
+            browser.selectedTab.installRules(for: URL(string: "https://example.com"))
+            model = browser
+            controller = browser.selectedTab.webView?.configuration.userContentController
+        }
+        #expect(try await isGone { model })
+        #expect(try await isGone { controller })
+    }
+
+    @Test func closedWindowsLeaveNoTabsInAnySection() async throws {
+        let browser = BrowserModel.makePrivate()
+        for number in 1...4 { browser.selectSection(number: number); browser.newTab() }
+        let tabs = NSHashTable<BrowserTab>.weakObjects()
+        for tab in browser.sections.flatMap(\.tabs) { tabs.add(tab) }
+        #expect(tabs.allObjects.count == 8)
+        browser.windowWillClose()
+        #expect(try await isGone { tabs.allObjects.first })
     }
 }

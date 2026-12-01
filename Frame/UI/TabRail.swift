@@ -1,59 +1,31 @@
 import SwiftUI
 
-/// The fixed-width vertical bar: one icon per tab, and a button for a new one.
-///
-/// Not a `List`: its highlight, spacing and margins can't be made to fit, it takes no clicks in the
-/// outer part of a row, and it keeps closed tabs around.
+/// The fixed-width vertical bar: the sections, one icon per tab of the current one, and a button
+/// for a new tab.
 struct TabRail: View {
     @Environment(BrowserModel.self) private var browser
     let hover: TabHover
-    @State private var drag: TabDrag?
-    /// Where the highlight is: the selected tab's place, or on its way there.
-    @State private var highlightY: CGFloat = 0
-
-    private static let step = TabRow.side + TabRow.spacing
-    private var selectedIndex: Int { browser.tabs.firstIndex { $0 === browser.selectedTab } ?? 0 }
+    /// A tab being dragged, once it is above the list.
+    @State private var carried: CarriedTab?
+    @State private var frame = CGRect.zero
 
     var body: some View {
         VStack(spacing: 6) {
-            if browser.isPrivate {
-                Image(systemName: "hand.raised.fill")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color.framePrivate)
-                    .frame(width: TabRow.side, height: 28)
-                    .padding(.top, 8)
-                    .help("Private window: nothing is kept once it closes")
-                    .accessibilityLabel("Private window")
-            }
-            ScrollViewReader { scroll in
-                ScrollView(.vertical) {
-                    VStack(spacing: TabRow.spacing) {
-                        ForEach(browser.tabs) { tab in
-                            TabRow(tab: tab, hover: hover)
-                                .offset(y: drag?.id == tab.id ? drag?.offset ?? 0 : 0)
-                                .zIndex(drag?.id == tab.id ? 1 : 0)
-                                .simultaneousGesture(reorder(tab))
-                        }
-                    }
-                    .background(alignment: .top) {
-                        RoundedRectangle(cornerRadius: 10, style: .circular)
-                            .fill(Color.overlay(0.12, light: 0.09))
-                            .frame(width: TabRow.side, height: TabRow.side)
-                            .offset(y: highlightY + (drag?.id == browser.selectedTab.id ? drag?.offset ?? 0 : 0))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+            VStack(spacing: 6) {
+                if browser.isPrivate {
+                    Image(systemName: "hand.raised.fill")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color.framePrivate)
+                        .frame(width: TabRow.side, height: 28)
+                        .help("Private window: nothing is kept once it closes")
+                        .accessibilityLabel("Private window")
                 }
-                .scrollIndicators(.never)
-                .onAppear { highlightY = CGFloat(selectedIndex) * Self.step }
-                .onChange(of: Selection(id: browser.selectedTab.id, index: selectedIndex)) { old, new in
-                    let y = CGFloat(new.index) * Self.step
-                    // Only another tab's highlight travels; one whose tab moved stays with it.
-                    if old.id == new.id { highlightY = y } else { withAnimation(Motion.highlight(distance: y - highlightY)) { highlightY = y } }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: browser.selectedTab.id) { _, id in scroll.scrollTo(id) }
+                SectionSwitcher(hover: hover, dropTarget: carried?.section.map { browser.sections[$0 - 1] })
+                Rectangle().fill(Color.overlay(0.12, light: 0.1)).frame(width: 24, height: 1).padding(.top, 4)
             }
+            .padding(.top, browser.isPrivate ? 8 : 14) // level with the arrow of a card at the top
+            TabList(section: browser.currentSection, hover: hover, carried: $carried)
+                .id(browser.currentSection.number)
             ToolButton("New Tab", "plus", width: TabRow.side, height: TabRow.side, radius: 10, action: browser.newTab)
                 .padding(.bottom, 10)
         }
@@ -61,36 +33,127 @@ struct TabRail: View {
         .background(Color.frameRail, in: shape)
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.overlay(0.08, light: 0.06)).allowsHitTesting(false) }
+        .overlay(alignment: .topLeading) {
+            if let carried, let tab = browser.tabs.first(where: { $0.id == carried.id }) {
+                FaviconView(tab: tab, size: 16) // leaves the section's outline in view
+                    .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+                    .position(x: carried.location.x - frame.minX, y: carried.location.y - frame.minY)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .onChange(of: browser.tabs.map(\.id)) {
+            // Closed, or left behind in its section, in the middle of the drag: that doesn't end it.
+            if let carried, !browser.tabs.contains(where: { $0.id == carried.id }) { self.carried = nil }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tabs")
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Metrics.railRadius, style: .circular) }
+}
 
-    /// Tabs trade places as the dragged one passes the middle of its neighbour.
+/// Not the tab itself: SwiftUI holds on to the last value of a state, and so to a closed tab.
+private struct CarriedTab {
+    let id: BrowserTab.ID
+    let location: CGPoint
+    /// Number of the section where it would go.
+    let section: Int?
+}
+
+/// Not a `List`: its highlight, spacing and margins can't be made to fit, it takes no clicks in the
+/// outer part of a row, and it keeps closed tabs around.
+private struct TabList: View {
+    @Environment(BrowserModel.self) private var browser
+    let section: TabSection
+    let hover: TabHover
+    @Binding var carried: CarriedTab?
+    @State private var drag: TabDrag?
+    @GestureState private var isDragging = false
+    /// Where the highlight is: the selected tab's place, or on its way there.
+    @State private var highlightY: CGFloat = 0
+    @State private var frame = CGRect.zero
+
+    private static let step = TabRow.side + TabRow.spacing
+
+    var body: some View {
+        let selection = Selection(id: section.selectedTab?.id, index: section.tabs.firstIndex { $0 === section.selectedTab } ?? 0)
+        ScrollViewReader { scroll in
+            ScrollView(.vertical) {
+                VStack(spacing: TabRow.spacing) {
+                    ForEach(section.tabs) { tab in
+                        TabRow(tab: tab, hover: hover)
+                            .opacity(carried?.id == tab.id ? 0 : 1)
+                            .offset(y: drag?.id == tab.id ? drag?.offset ?? 0 : 0)
+                            .zIndex(drag?.id == tab.id ? 1 : 0)
+                            .simultaneousGesture(reorder(tab))
+                    }
+                }
+                .background(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 10, style: .circular)
+                        .fill(Color.overlay(0.12, light: 0.09))
+                        .frame(width: TabRow.side, height: TabRow.side)
+                        .offset(y: highlightY + (drag?.id == selection.id ? drag?.offset ?? 0 : 0))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
+                .padding(.bottom, 10)
+            }
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            .onAppear {
+                highlightY = CGFloat(selection.index) * Self.step
+                if let id = selection.id { scroll.scrollTo(id) }
+            }
+            .onChange(of: selection) { old, new in
+                let y = CGFloat(new.index) * Self.step
+                // Only another tab's highlight travels; one whose tab moved stays with it.
+                if old.id == new.id { highlightY = y } else { withAnimation(Motion.highlight(distance: y - highlightY)) { highlightY = y } }
+            }
+            .onChange(of: isDragging) { _, isDragging in
+                // Also when the drag is cancelled, which has no end of its own.
+                if !isDragging { carried = nil; drag = nil }
+            }
+            .onChange(of: selection.id) { _, id in if let id { scroll.scrollTo(id) } }
+        }
+    }
+
+    /// Tabs trade places as the dragged one passes the middle of its neighbour. Above the list, it
+    /// can be dropped on a section.
     private func reorder(_ tab: BrowserTab) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating($isDragging) { _, isDragging, _ in isDragging = true }
             .onChanged { value in
                 if drag?.id != tab.id {
                     drag = TabDrag(id: tab.id)
                     hover.dismiss()
                 }
-                guard var current = drag, let index = browser.tabs.firstIndex(where: { $0 === tab }) else { return }
+                let target = browser.sections.first {
+                    $0 !== section && hover.frames[.section($0.number)]?.contains(value.location) == true
+                }
+                carried = value.location.y < frame.minY ? CarriedTab(id: tab.id, location: value.location, section: target?.number) : nil
+                guard var current = drag, let index = section.tabs.firstIndex(where: { $0 === tab }) else { return }
                 let step = Self.step
                 current.offset = value.translation.height - CGFloat(current.moved) * step
                 let direction = current.offset > step / 2 ? 1 : current.offset < -step / 2 ? -1 : 0
-                if direction != 0, browser.tabs.indices.contains(index + direction) {
+                if direction != 0, section.tabs.indices.contains(index + direction) {
                     current.moved += direction
                     current.offset -= CGFloat(direction) * step
                     browser.moveTabs(from: IndexSet(integer: index), to: direction > 0 ? index + 2 : index - 1)
                 }
                 drag = current
             }
-            .onEnded { _ in drag = nil }
+            .onEnded { _ in
+                let target = carried?.section
+                carried = nil
+                drag = nil
+                if let target { browser.move(tab, to: browser.sections[target - 1]) }
+            }
     }
 
     private struct Selection: Equatable {
-        let id: BrowserTab.ID
+        let id: BrowserTab.ID?
         let index: Int
     }
 
@@ -104,7 +167,7 @@ struct TabRail: View {
 private struct TabRow: View {
     static let side: CGFloat = 40
     static let spacing: CGFloat = 6
-    private static let iconSize: CGFloat = 20
+    static let iconSize: CGFloat = 20
     private static let crossSize: CGFloat = 8
     /// Between the edge, the icon, the cross and the other edge while the cross shows.
     private static let gap = (side - iconSize - crossSize) / 3
@@ -114,11 +177,11 @@ private struct TabRow: View {
     let hover: TabHover
 
     private var isSelected: Bool { browser.selectedTab === tab }
-    private var showsClose: Bool { hover.rowID == tab.id }
+    private var showsClose: Bool { hover.row == .tab(tab.id) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .circular)
-        Button { browser.select(tab) } label: {
+        Button(action: select) {
             icon
                 .frame(width: Self.iconSize, height: Self.iconSize)
                 // Makes room for the cross, so all three gaps are the same.
@@ -137,16 +200,21 @@ private struct TabRow: View {
             }
         }
         .animation(Motion.ease(0.12), value: showsClose)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hover.frames[tab.id] = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hover.frames[.tab(tab.id)] = $0 }
         .onHover { inside in
-            if inside { hover.enteredRow(tab.id) } else { hover.leftRow(tab.id) }
+            if inside { hover.enteredRow(.tab(tab.id)) } else { hover.leftRow(.tab(tab.id)) }
         }
         .contextMenu { TabActions(tab: tab) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.displayTitle)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { browser.select(tab) }
+        .accessibilityAction(.default, select)
         .accessibilityAction(named: "Close Tab") { browser.close(tab) }
+    }
+
+    /// Dropping a tab on a section counts as a click too, which shouldn't lead there.
+    private func select() {
+        if browser.currentSection.contains(tab) { browser.select(tab) }
     }
 
     @ViewBuilder
@@ -159,7 +227,7 @@ private struct TabRow: View {
     }
 }
 
-private struct CloseButton: View {
+struct CloseButton: View {
     static let side: CGFloat = 16
     let crossSize: CGFloat
     let action: () -> Void
