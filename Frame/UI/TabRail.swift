@@ -11,7 +11,7 @@ struct TabRail: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 if browser.isPrivate {
                     Image(systemName: "hand.raised.fill")
                         .font(.system(size: 14, weight: .medium))
@@ -21,9 +21,9 @@ struct TabRail: View {
                         .accessibilityLabel("Private window")
                 }
                 SectionSwitcher(hover: hover, dropTarget: carried?.section.map { browser.sections[$0 - 1] })
-                Rectangle().fill(Color.overlay(0.12, light: 0.1)).frame(width: 24, height: 1).padding(.top, 4)
+                Rectangle().fill(Color.overlay(0.11, light: 0.1)).frame(width: 24, height: 1)
             }
-            .padding(.top, browser.isPrivate ? 8 : 14) // level with the arrow of a card at the top
+            .padding(.top, browser.isPrivate ? 8 : 11)
             TabList(section: browser.currentSection, hover: hover, carried: $carried)
                 .id(browser.currentSection.number)
             ToolButton("New Tab", "plus", width: TabRow.side, height: TabRow.side, radius: 10, action: browser.newTab)
@@ -35,9 +35,10 @@ struct TabRail: View {
         .overlay { shape.strokeBorder(Color.overlay(0.08, light: 0.06)).allowsHitTesting(false) }
         .overlay(alignment: .topLeading) {
             if let carried, let tab = browser.tabs.first(where: { $0.id == carried.id }) {
-                FaviconView(tab: tab, size: 16) // leaves the section's outline in view
+                FaviconView(tab: tab, size: 16)
                     .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
-                    .position(x: carried.location.x - frame.minX, y: carried.location.y - frame.minY)
+                    // Below the pointer, so that the dots stay in view.
+                    .position(x: carried.location.x - frame.minX, y: carried.location.y - frame.minY + 18)
                     .allowsHitTesting(false)
             }
         }
@@ -230,6 +231,8 @@ private struct TabRow: View {
 struct CloseButton: View {
     static let side: CGFloat = 16
     let crossSize: CGFloat
+    /// Whether the circle shows before the pointer is on it.
+    var isProminent = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -239,15 +242,17 @@ struct CloseButton: View {
                 .resizable()
                 .fontWeight(.bold)
                 .frame(width: crossSize, height: crossSize)
-                .frame(width: Self.side, height: Self.side)
-                .background(Color.overlay(isHovered ? 0.16 : 0, light: 0.1 * (isHovered ? 1 : 0)), in: .circle)
+                .frame(width: isProminent ? 18 : Self.side, height: isProminent ? 18 : Self.side)
+                .background(Color.overlay(strength, light: strength * 0.65), in: .circle)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Color.frameControl)
+        .foregroundStyle(isProminent ? Color.frameText : .frameControl)
         .onHover { isHovered = $0 }
         .help("Close Tab")
     }
+
+    private var strength: Double { (isHovered ? 0.16 : 0) + (isProminent ? (isHovered ? 0.06 : 0.12) : 0) }
 }
 
 struct FaviconView: View {

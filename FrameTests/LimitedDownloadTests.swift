@@ -66,3 +66,20 @@ struct LimitedDownloadTests {
         }
     }
 }
+
+struct IconSessionTests {
+    /// Documentation addresses never answer.
+    private let url = URL(string: "https://192.0.2.1/favicon.ico")!
+
+    /// Starting a load in a session that is no longer valid crashes.
+    @Test func lastsAsLongAsALoadDoes() async throws {
+        for _ in 0..<20 {
+            var icons: IconSession? = IconSession()
+            let load = Task { [icons, url] in await icons?.data(from: url, maximumBytes: 100) { _ in true } }
+            icons = nil
+            try await Task.sleep(for: .milliseconds(5))
+            load.cancel()
+            #expect(await load.value == nil)
+        }
+    }
+}

@@ -15,7 +15,7 @@ struct BrowsingContextTests {
             agent = try? await webView.evaluateJavaScript("navigator.userAgent") as? String
         }
         #expect(agent == UserAgent.full)
-        #expect(FaviconLoader.makeSession().configuration.httpAdditionalHeaders?["User-Agent"] as? String == UserAgent.full)
+        #expect(IconSession().session.configuration.httpAdditionalHeaders?["User-Agent"] as? String == UserAgent.full)
     }
 
     @Test func everyTabOfAPrivateWindowIsPrivate() throws {

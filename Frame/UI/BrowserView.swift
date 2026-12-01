@@ -68,7 +68,8 @@ struct BrowserView: View {
             if !isEmpty, !browser.isEditingAddress { focusPage() }
         }
         .onChange(of: tab.id) {
-            if hover.highlight != nil { hover.dismiss() }
+            // The keyboard's card stays only while it is the section on display that changes.
+            if hover.highlight != nil, hover.shown != .section(browser.currentSection.number) { hover.dismiss() }
             if !browser.isEditingAddress { focusPage() }
         }
     }
@@ -127,7 +128,7 @@ struct BrowserView: View {
                             }
                         }
                     case .section(let number):
-                        HoverPopover(hover: hover, button: button, available: geometry.size.height) { arrowY, maxHeight in
+                        HoverPopover(hover: hover, button: button, available: geometry.size.height, arrowOffset: 28) { arrowY, maxHeight in
                             SectionCard(section: browser.sections[number - 1], hover: hover, arrowY: arrowY, available: maxHeight)
                         }
                     }

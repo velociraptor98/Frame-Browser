@@ -42,6 +42,27 @@ struct ToolButton: View {
     }
 }
 
+/// A key of a shortcut.
+struct KeyCap: View {
+    let key: String
+    private let isSmall: Bool
+
+    init(_ key: String, isSmall: Bool = false) {
+        self.key = key
+        self.isSmall = isSmall
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: isSmall ? 5 : 6, style: .circular)
+        Text(key)
+            .font(.system(size: isSmall ? 11 : 12))
+            .foregroundStyle(isSmall ? Color.frameSecondary : .frameControl)
+            .frame(width: isSmall ? 18 : 22, height: isSmall ? 18 : 22)
+            .background(Color.overlay(isSmall ? 0.06 : 0.08, light: 0.05), in: shape)
+            .overlay { if !isSmall { shape.strokeBorder(Color.overlay(0.1, light: 0.08)) } }
+    }
+}
+
 struct SecurityIcon: View {
     let security: BrowserTab.Security
 

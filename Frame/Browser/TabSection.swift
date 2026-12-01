@@ -5,7 +5,8 @@ import SwiftUI
 /// One of a window's four groups of tabs. The rail shows the tabs of one section at a time.
 @Observable
 final class TabSection: Identifiable {
-    static let count = 4
+    static let names = ["Personal", "Work", "Reading", "Side project"]
+    static let count = names.count
 
     /// 1-based, as in its shortcut.
     let number: Int
@@ -16,7 +17,7 @@ final class TabSection: Identifiable {
     init(number: Int) { self.number = number }
 
     var id: Int { number }
-    var name: String { "Section \(number)" }
+    var name: String { Self.names[number - 1] }
     /// Whether there is more here than the start page.
     var hasPages: Bool { tabs.contains { !$0.isEmpty } }
 

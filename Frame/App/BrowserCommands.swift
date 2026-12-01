@@ -56,7 +56,7 @@ struct BrowserCommands: Commands {
             Divider()
             Menu("Move Tab to Section") {
                 ForEach(1...TabSection.count, id: \.self) { number in
-                    Button("Section \(number)") {
+                    Button(TabSection.names[number - 1]) {
                         if let browser { browser.move(browser.selectedTab, to: browser.sections[number - 1]) }
                     }
                 }
@@ -65,7 +65,7 @@ struct BrowserCommands: Commands {
 
         CommandMenu("Section") {
             ForEach(1...TabSection.count, id: \.self) { number in
-                Button("Section \(number)") { browser?.selectSection(number: number) }
+                Button(TabSection.names[number - 1]) { browser?.selectSection(number: number) }
                     .keyboardShortcut(KeyEquivalent(Character(String(number))))
             }
             Divider()

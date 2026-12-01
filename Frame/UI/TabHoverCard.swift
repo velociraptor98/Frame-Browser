@@ -97,18 +97,18 @@ struct HoverPopover<Card: View>: View {
     /// The button and the window, in the same coordinates.
     let button: CGRect
     let available: CGFloat
+    /// Arrow below the card's top edge, unless the card has to move.
+    var arrowOffset: CGFloat = 29
     /// Gets where the arrow goes, and how tall the card may be.
     @ViewBuilder let card: (_ arrowY: CGFloat, _ maxHeight: CGFloat) -> Card
     @State private var height: CGFloat = 0
     @State private var isShown = false
 
     var body: some View {
-        /// Arrow below the card's top edge, unless the card had to move.
-        let arrowY: CGFloat = 29
         let margin: CGFloat = 8
         /// Between the rail and the card.
         let railGap: CGFloat = 10
-        let top = max(margin, min(button.midY - arrowY, available - height - margin))
+        let top = max(margin, min(button.midY - arrowOffset, available - height - margin))
         card(button.midY - top, available - 2 * margin)
             .fixedSize()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -169,7 +169,7 @@ extension View {
                 ZStack {
                     shape.fill(.ultraThinMaterial)
                     shape.fill(Color.framePopover)
-                    shape.stroke(Color.overlay(0.16, light: 0.12), lineWidth: 0.5)
+                    shape.stroke(Color.overlay(0.16, light: 0.12), lineWidth: 1)
                 }
                 .compositingGroup()
                 .shadow(color: .black.opacity(0.4), radius: 0.5)

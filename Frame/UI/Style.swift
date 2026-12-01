@@ -37,6 +37,11 @@ extension Color {
     static let startTitle = dynamic(dark: 0xF2ECE1, light: 0x2A2423)
     static let startField = dynamic(dark: 0x29231F, light: 0xFDFBF7)
     static let startShadow = Color(nsColor: NSColor(name: nil) { NSColor(white: 0, alpha: $0.isDark ? 0.3 : 0.12) })
+    // The sections, in the colours of the logo's stroke and its neighbours.
+    static let sectionTerracotta = dynamic(dark: 0xC4603F, light: 0xB5512F)
+    static let sectionGreen = dynamic(dark: 0x6E8E69, light: 0x56764F)
+    static let sectionBlue = dynamic(dark: 0x4F6A9B, light: 0x48639A)
+    static let sectionYellow = dynamic(dark: 0xC89A45, light: 0x96701F)
     /// Behind a letter standing in for a site's icon.
     static let frameTile = dynamic(dark: 0x3A3F47, light: 0x6E737C)
 

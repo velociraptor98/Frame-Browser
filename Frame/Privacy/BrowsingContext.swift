@@ -9,9 +9,8 @@ final class BrowsingContext {
     let isPrivate: Bool
     let dataStore: WKWebsiteDataStore
     let exceptions: SiteExceptions
-    /// For site icons, which Frame fetches itself. Never invalidated: a load that is still under way
-    /// would crash. It goes when the context does.
-    let icons = FaviconLoader.makeSession()
+    /// For site icons, which Frame fetches itself.
+    let icons = IconSession()
     private let preparation: Task<Void, Never>?
 
     /// - Parameter preparation: what pages wait for before they load.

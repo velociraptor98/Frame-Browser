@@ -72,21 +72,6 @@ struct StartView: View {
     }
 }
 
-private struct KeyCap: View {
-    let key: String
-    init(_ key: String) { self.key = key }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .circular)
-        Text(key)
-            .font(.system(size: 12))
-            .foregroundStyle(Color.frameControl)
-            .frame(width: 22, height: 22)
-            .background(Color.overlay(0.08, light: 0.05), in: shape)
-            .overlay { shape.strokeBorder(Color.overlay(0.1, light: 0.08)) }
-    }
-}
-
 /// Fades in while moving up into place.
 private struct Rise: ViewModifier {
     let hasArrived: Bool

@@ -3,6 +3,33 @@ import ImageIO
 import UniformTypeIdentifiers
 import WebKit
 
+/// Where a browsing context's icons come from: one for each, so that no icon request can be linked
+/// to another context's.
+///
+/// A session that isn't invalidated stays in memory for good, with its last request, and using one
+/// that is crashes. So it goes once nobody can use it any more, loads under way included.
+nonisolated final class IconSession: Sendable {
+    let session: URLSession
+
+    init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 10
+        // Otherwise it names Frame and the exact version of macOS to every site.
+        configuration.httpAdditionalHeaders = ["User-Agent": UserAgent.full]
+        session = URLSession(configuration: configuration)
+    }
+
+    deinit { session.finishTasksAndInvalidate() }
+
+    func data(from url: URL, maximumBytes: Int, allowsRedirect: @escaping @Sendable (URL) -> Bool) async -> Data? {
+        defer { withExtendedLifetime(self) {} }
+        return await LimitedDownload.data(from: url, session: session, maximumBytes: maximumBytes, allowsRedirect: allowsRedirect)
+    }
+}
+
 /// Finds and downloads a page's icon.
 ///
 /// Icons are fetched without cookies or an on-disk cache, only over HTTPS, and decoded as bitmaps only: SVG is skipped because
@@ -16,18 +43,6 @@ nonisolated enum FaviconLoader {
     }
 
     private static let maximumBytes = 512 * 1024
-
-    /// One for each browsing context, so that no icon request can be linked to another context's.
-    static func makeSession() -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpShouldSetCookies = false
-        configuration.httpCookieAcceptPolicy = .never
-        configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForRequest = 10
-        // Otherwise it names Frame and the exact version of macOS to every site.
-        configuration.httpAdditionalHeaders = ["User-Agent": UserAgent.full]
-        return URLSession(configuration: configuration)
-    }
 
     /// Runs in an isolated world, so page scripts can't interfere with the query.
     @MainActor
@@ -72,7 +87,7 @@ nonisolated enum FaviconLoader {
     }
 
     @concurrent
-    static func load(from candidates: [URL], page: URL, session: URLSession) async -> CGImage? {
+    static func load(from candidates: [URL], page: URL, session: IconSession) async -> CGImage? {
         for url in candidates {
             if Task.isCancelled { return nil }
             if let image = await download(url, page: page, session: session) { return image }
@@ -80,9 +95,9 @@ nonisolated enum FaviconLoader {
         return nil
     }
 
-    private static func download(_ url: URL, page: URL, session: URLSession) async -> CGImage? {
+    private static func download(_ url: URL, page: URL, session: IconSession) async -> CGImage? {
         // Redirects follow the same rules.
-        let data = await LimitedDownload.data(from: url, session: session, maximumBytes: maximumBytes) { isAllowed($0, page: page) }
+        let data = await session.data(from: url, maximumBytes: maximumBytes) { isAllowed($0, page: page) }
         return data.flatMap(decode)
     }
 
