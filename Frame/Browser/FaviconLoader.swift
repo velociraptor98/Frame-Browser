@@ -17,14 +17,17 @@ nonisolated enum FaviconLoader {
 
     private static let maximumBytes = 512 * 1024
 
-    private static let session: URLSession = {
+    /// One for each browsing context, so that no icon request can be linked to another context's.
+    static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
         configuration.urlCredentialStorage = nil
         configuration.timeoutIntervalForRequest = 10
+        // Otherwise it names Frame and the exact version of macOS to every site.
+        configuration.httpAdditionalHeaders = ["User-Agent": UserAgent.full]
         return URLSession(configuration: configuration)
-    }()
+    }
 
     /// Runs in an isolated world, so page scripts can't interfere with the query.
     @MainActor
@@ -69,15 +72,15 @@ nonisolated enum FaviconLoader {
     }
 
     @concurrent
-    static func load(from candidates: [URL], page: URL) async -> CGImage? {
+    static func load(from candidates: [URL], page: URL, session: URLSession) async -> CGImage? {
         for url in candidates {
             if Task.isCancelled { return nil }
-            if let image = await download(url, page: page) { return image }
+            if let image = await download(url, page: page, session: session) { return image }
         }
         return nil
     }
 
-    private static func download(_ url: URL, page: URL) async -> CGImage? {
+    private static func download(_ url: URL, page: URL, session: URLSession) async -> CGImage? {
         guard let (bytes, response) = try? await session.bytes(from: url, delegate: RedirectGuard(page: page)),
               let response = response as? HTTPURLResponse, response.statusCode == 200,
               response.expectedContentLength <= maximumBytes // -1 when unknown

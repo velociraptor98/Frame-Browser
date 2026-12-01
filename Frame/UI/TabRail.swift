@@ -16,6 +16,15 @@ struct TabRail: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            if browser.isPrivate {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.framePrivate)
+                    .frame(width: TabRow.side, height: 28)
+                    .padding(.top, 8)
+                    .help("Private window: nothing is kept once it closes")
+                    .accessibilityLabel("Private window")
+            }
             ScrollViewReader { scroll in
                 ScrollView(.vertical) {
                     VStack(spacing: TabRow.spacing) {

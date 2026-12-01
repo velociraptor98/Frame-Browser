@@ -86,7 +86,7 @@ struct TabShutdownTests {
     @Test func childOfAClosedTabCannotGoBackToIt() {
         let browser = BrowserModel()
         let opener = browser.selectedTab
-        let child = browser.addTab(openedBy: opener, configuration: .frameDefault())
+        let child = browser.addTab(openedBy: opener, configuration: BrowsingContext.makePrivate().makeConfiguration())
         #expect(child.canGoBack)
         browser.close(opener)
         #expect(!child.canGoBack)

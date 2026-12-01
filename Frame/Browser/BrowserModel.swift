@@ -6,6 +6,9 @@ import WebKit
 /// The state of one browser window.
 @Observable
 final class BrowserModel {
+    /// Where this window's pages keep their data.
+    @ObservationIgnored private(set) var context: BrowsingContext
+    let isPrivate: Bool
     private(set) var tabs: [BrowserTab]
     private(set) var selectedTab: BrowserTab
 
@@ -14,8 +17,18 @@ final class BrowserModel {
     /// Bumped on every ⌘L so the field refocuses and reselects even when already open.
     private(set) var addressFocusRequest = 0
 
-    init() {
-        let tab = BrowserTab()
+    /// A window that shares its data with the other normal ones.
+    convenience init(profile: BrowsingProfile = .shared) {
+        self.init(context: profile.context)
+        profile.register(self)
+    }
+
+    static func makePrivate() -> BrowserModel { BrowserModel(context: .makePrivate()) }
+
+    private init(context: BrowsingContext) {
+        self.context = context
+        isPrivate = context.isPrivate
+        let tab = BrowserTab(context: context)
         tabs = [tab]
         selectedTab = tab
         tab.browser = self
@@ -36,19 +49,19 @@ final class BrowserModel {
     // MARK: Tabs
 
     func newTab() {
-        insert(BrowserTab(), after: tabs.last) // the start page is ready for typing
+        insert(BrowserTab(context: context), after: tabs.last) // the start page is ready for typing
     }
 
     /// Adds a tab for a window opened by a page, and shows it.
     func addTab(openedBy opener: BrowserTab, configuration: WKWebViewConfiguration) -> BrowserTab {
-        let tab = BrowserTab(configuration: configuration, opener: opener)
+        let tab = BrowserTab(context: context, configuration: configuration, opener: opener)
         insert(tab, after: opener)
         return tab
     }
 
     func duplicate(_ tab: BrowserTab) {
         guard let url = tab.url else { return }
-        let copy = BrowserTab()
+        let copy = BrowserTab(context: context)
         insert(copy, after: tab)
         copy.open(.visit(url))
     }
@@ -94,10 +107,15 @@ final class BrowserModel {
         shutDown(others)
     }
 
-    /// The window is closing. SwiftUI may keep this model around, so leave it empty.
-    func windowWillClose() {
+    /// The window is closing. SwiftUI may keep this model around, so leave it empty, and let go of
+    /// a private window's data.
+    func windowWillClose() { reset(to: isPrivate ? .makePrivate() : context) }
+
+    /// Closes every tab, leaving an empty one.
+    func reset(to context: BrowsingContext) {
+        self.context = context
         let closing = tabs
-        let blank = BrowserTab()
+        let blank = BrowserTab(context: context)
         blank.browser = self
         tabs = [blank]
         selectedTab = blank

@@ -19,6 +19,17 @@ struct StartView: View {
                 .modifier(Rise(hasArrived: hasArrived))
                 searchField
                     .modifier(Rise(hasArrived: hasArrived, delay: 0.06))
+                if browser.isPrivate {
+                    Label {
+                        Text("Frame forgets this window’s sites, cookies and sign-ins when you close it. Sites and your network can still see your visits.")
+                    } icon: {
+                        Image(systemName: "hand.raised.fill").foregroundStyle(Color.framePrivate)
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.frameSecondary)
+                    .frame(maxWidth: 440)
+                    .modifier(Rise(hasArrived: hasArrived, delay: 0.12))
+                }
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 40)

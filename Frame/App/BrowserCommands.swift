@@ -5,11 +5,16 @@ import SwiftUI
 /// disabled item swallows its shortcut. Commands that don't apply simply do nothing.
 struct BrowserCommands: Commands {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     private var browser: BrowserModel? { ActiveBrowser.shared.current }
     private var tab: BrowserTab? { browser?.selectedTab }
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
+        CommandGroup(replacing: .newItem) {
+            Button("New Window") { openWindow(id: FrameApp.browserWindowID) }
+                .keyboardShortcut("n")
+            Button("New Private Window") { openWindow(id: FrameApp.privateWindowID) }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("New Tab") { withBrowser { $0.newTab() } }
                 .keyboardShortcut("t")
             Button("Open Location…") { withBrowser { $0.editAddress() } }
@@ -39,6 +44,8 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("[")
             Button("Forward") { tab?.goForward() }
                 .keyboardShortcut("]")
+            Divider()
+            Button("Clear Browsing Data…") { openSettings() }
         }
 
         CommandMenu("Tab") {

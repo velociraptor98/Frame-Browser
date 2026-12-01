@@ -8,6 +8,10 @@ nonisolated enum SettingsKey {
     static let allowedSites = "blockingAllowedSites"
     static let compiledLists = "blockingCompiledLists"
     static let lastListUpdate = "blockingLastListUpdate"
+    static let storeID = "websiteDataStore"
+    static let discardedStores = "websiteDataStoresToDelete"
+    static let hasCarriedOver = "websiteDataCarriedOver"
+    static let erasesOldStore = "websiteDataErasesDefaultStore"
 }
 
 /// Reads settings outside of SwiftUI views (views use `@AppStorage` with the same keys).

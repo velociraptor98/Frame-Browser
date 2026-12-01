@@ -9,6 +9,8 @@ final class BrowserTab: Identifiable {
         var title: String
         var message: String
         var url: URL?
+        /// Only because blocking isn't available, which the user may accept.
+        var isForLackOfBlocking = false
     }
 
     let id = UUID()
@@ -18,6 +20,8 @@ final class BrowserTab: Identifiable {
     /// The tab whose page opened this one, if any.
     @ObservationIgnored weak var opener: BrowserTab?
     @ObservationIgnored weak var browser: BrowserModel?
+    /// `nil` once the tab is shut down, as its data may have to go.
+    @ObservationIgnored private var context: BrowsingContext?
 
     private(set) var title = ""
     /// The address of what is on screen, or of what the user asked for while that loads.
@@ -36,15 +40,16 @@ final class BrowserTab: Identifiable {
     /// Opened by a page, which can write into it before anything is loaded.
     @ObservationIgnored private let isPopup: Bool
 
-    @ObservationIgnored private var installedRules: ContentBlocker.Installation?
+    @ObservationIgnored private(set) var installedRules: ContentBlocker.Installation?
     @ObservationIgnored private let delegate = TabDelegate()
     @ObservationIgnored private var faviconTask: Task<Void, Never>?
     @ObservationIgnored private var faviconHost: String?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     /// - Parameter configuration: pass the one WebKit supplies when a page opens a window.
-    init(configuration: WKWebViewConfiguration? = nil, opener: BrowserTab? = nil) {
-        let configuration = configuration ?? .frameDefault()
+    init(context: BrowsingContext, configuration: WKWebViewConfiguration? = nil, opener: BrowserTab? = nil) {
+        let configuration = configuration ?? context.makeConfiguration()
+        self.context = context
         // A page-opened tab would otherwise share its opener's, and so its blocking.
         configuration.userContentController = WKUserContentController()
         let webView = FrameWebView(frame: .zero, configuration: configuration)
@@ -100,17 +105,34 @@ final class BrowserTab: Identifiable {
     // MARK: Blocking
 
     /// Whether the user turned blocking off for the site on display.
-    var isBlockingOff: Bool { ContentBlocker.shared.isAllowed(loadError?.url ?? url) }
+    var isBlockingOff: Bool { isBlockingOff(for: loadError?.url ?? url) }
+
+    func isBlockingOff(for url: URL?) -> Bool { context?.exceptions.contains(url) ?? false }
 
     func toggleBlocking() {
-        ContentBlocker.shared.setAllowed(!isBlockingOff, for: loadError?.url ?? url)
+        context?.exceptions.set(!isBlockingOff, for: loadError?.url ?? url)
         reload()
     }
 
     /// Sets up blocking for the page about to load, or again for the current one if that failed.
     func installRules(for url: URL?) {
         guard let controller = webView?.configuration.userContentController else { return }
-        installedRules = ContentBlocker.shared.install(in: controller, for: url, current: installedRules)
+        installedRules = ContentBlocker.shared.install(
+            in: controller, blocking: !isBlockingOff(for: url), current: installedRules)
+    }
+
+    /// The rules also apply to the page still on screen. It must not be able to shed its own by
+    /// starting to load a site without blocking, so those go once that site answers.
+    func installRulesForNavigation(to url: URL?) {
+        if !isBlockingOff(for: url) || isBlockingOff(for: committedURL) || requested?.url == url { installRules(for: url) }
+    }
+
+    /// Pages wait until everything that protects them is in place.
+    /// - Returns: whether this tab is still open.
+    func prepare() async -> Bool {
+        await ContentBlocker.shared.prepare()
+        await context?.prepare()
+        return webView != nil
     }
 
     // MARK: Actions
@@ -150,6 +172,7 @@ final class BrowserTab: Identifiable {
     func stop() {
         webView?.stopLoading()
         endRequest()
+        installRules(for: committedURL) // WebKit reports nothing for a load that hadn't really begun
     }
 
     /// Ends the page for good. Removing a tab from the list isn't enough: a web view keeps running
@@ -164,6 +187,7 @@ final class BrowserTab: Identifiable {
         webView.uiDelegate = nil
         opener = nil
         browser = nil
+        context = nil
 
         webView.stopLoading()
         webView.closeAllMediaPresentations(completionHandler: nil) // full screen, picture in picture
@@ -178,7 +202,10 @@ final class BrowserTab: Identifiable {
         if let requested, requested.navigation !== navigation { endRequest() }
     }
 
-    func navigationDidFail() {
+    /// - Parameter navigation: `nil` when Frame refused the page itself.
+    func navigationDidFail(_ navigation: WKNavigation? = nil) {
+        // An older load, cancelled by the user's request, doesn't end that.
+        if let requested, let navigation, requested.navigation !== navigation { return }
         endRequest()
         installRules(for: committedURL) // the previous page stays
     }
@@ -197,6 +224,7 @@ final class BrowserTab: Identifiable {
     /// Drops the icon as soon as a different site is on screen.
     func pageDidCommit() {
         committedURL = webView?.url
+        installRules(for: committedURL)
         endRequest()
         guard webView?.url?.asciiHost != faviconHost else { return }
         faviconTask?.cancel()
@@ -205,12 +233,12 @@ final class BrowserTab: Identifiable {
     }
 
     func pageDidFinish() {
-        guard let page = webView?.url, page.asciiHost != nil else { return }
+        guard let page = webView?.url, page.asciiHost != nil, let session = context?.icons else { return }
         faviconTask?.cancel()
         faviconTask = Task { [weak self] in
             guard let webView = self?.webView else { return }
             let links = await FaviconLoader.links(in: webView)
-            let image = await FaviconLoader.load(from: FaviconLoader.candidates(from: links, page: page), page: page)
+            let image = await FaviconLoader.load(from: FaviconLoader.candidates(from: links, page: page), page: page, session: session)
             guard let self, !Task.isCancelled, self.webView?.url?.asciiHost == page.asciiHost else { return }
             if let image {
                 favicon = image
@@ -235,26 +263,11 @@ final class BrowserTab: Identifiable {
             tab.isLoading = webView.isLoading
             // Also when it was cancelled before it really began, which nothing else reports.
             if !webView.isLoading, tab.requested != nil { tab.endRequest() }
+            if !webView.isLoading { tab.installRules(for: tab.committedURL) }
         }
         watch(\.estimatedProgress) { $0.progress = $1.estimatedProgress }
         watch(\.canGoBack) { $0.hasBackHistory = $1.canGoBack }
         watch(\.canGoForward) { $0.canGoForward = $1.canGoForward }
         watch(\.hasOnlySecureContent) { $0.hasOnlySecureContent = $1.hasOnlySecureContent }
-    }
-}
-
-extension WKWebViewConfiguration {
-    static func frameDefault() -> WKWebViewConfiguration {
-        let configuration = WKWebViewConfiguration()
-        configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy = .errorOnFailure
-        configuration.preferences.isElementFullscreenEnabled = true
-        // Pop-ups only in response to a click.
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        // Without a Safari token many sites serve their "unsupported browser" page.
-        // Safari's version matches macOS from 26 on; before that it was three ahead.
-        let os = ProcessInfo.processInfo.operatingSystemVersion
-        let safari = os.majorVersion >= 26 ? "\(os.majorVersion).\(os.minorVersion)" : "\(os.majorVersion + 3).\(os.minorVersion)"
-        configuration.applicationNameForUserAgent = "Version/\(safari) Safari/605.1.15"
-        return configuration
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 /// One browser window: the tab rail and the page, side by side in a frame. The toolbar floats over
 /// the top of the page when the pointer reaches the top edge or the address is being edited.
 struct BrowserView: View {
-    @State private var browser = BrowserModel()
+    @State private var browser: BrowserModel
     @State private var hover = TabHover()
     @State private var isPointerAtTop = false
     @State private var isPointerOnTopBorder = false
@@ -11,6 +11,10 @@ struct BrowserView: View {
     /// On the page, but at title-bar height.
     @State private var isPointerOnPageTop = false
     @State private var isFullScreen = false
+
+    init(isPrivate: Bool = false) {
+        _browser = State(initialValue: isPrivate ? .makePrivate() : BrowserModel())
+    }
 
     private var tab: BrowserTab { browser.selectedTab }
     private var showsToolbar: Bool {
@@ -34,7 +38,7 @@ struct BrowserView: View {
             page.overlay(alignment: .top) { toolbar }
         }
         .padding(Metrics.gap)
-        .background { WindowFrame() }
+        .background { WindowFrame(isPrivate: browser.isPrivate) }
         .overlay(alignment: .top) { topBorder }
         .ignoresSafeArea()
         .overlay { hoverCard.ignoresSafeArea() }
@@ -43,7 +47,8 @@ struct BrowserView: View {
             showsButtons: showsToolbar, buttonsPosition: buttonsPosition,
             isMovable: !isPointerOnContentInTitlebar, isFullScreen: $isFullScreen))
         .background(KeyWindowReporter(browser: browser))
-        .navigationTitle(tab.displayTitle)
+        // Shown in the Window menu and Mission Control.
+        .navigationTitle(browser.isPrivate ? "Private Browsing" : tab.displayTitle)
         .environment(browser)
         .onChange(of: browser.isEditingAddress) { _, isEditing in
             if isEditing { hover.dismiss() } else { focusPage() }
@@ -86,7 +91,7 @@ struct BrowserView: View {
             WebView(tab: tab, onPointerMove: pointerMoved)
             Group {
                 if tab.isEmpty { StartView().transition(.opacity) }
-                if let error = tab.loadError { ErrorView(error: error) { tab.reload() }.transition(.opacity) }
+                if let error = tab.loadError { ErrorView(error: error, tab: tab).transition(.opacity) }
             }
             .animation(Motion.ease(Motion.pageFade), value: tab.id)
             // Draws attention to the toolbar; clicks go through, which ends editing.
@@ -133,7 +138,7 @@ struct BrowserView: View {
 
 private struct ErrorView: View {
     let error: BrowserTab.LoadError
-    let retry: () -> Void
+    let tab: BrowserTab
 
     var body: some View {
         ZStack {
@@ -144,7 +149,18 @@ private struct ErrorView: View {
                 Text(error.message)
                 if let url = error.url { Text(url.absoluteString).lineLimit(2) }
             } actions: {
-                if error.url != nil { Button("Try Again", action: retry) }
+                if error.url != nil {
+                    Button("Try Again") {
+                        ContentBlocker.shared.retryIfFailed()
+                        tab.reload()
+                    }
+                }
+                if error.isForLackOfBlocking {
+                    Button("Open Without Blocking") {
+                        ContentBlocker.shared.allowsUnfiltered = true
+                        tab.reload()
+                    }
+                }
             }
         }
     }

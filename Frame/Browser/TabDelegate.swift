@@ -40,11 +40,19 @@ extension TabDelegate: WKNavigationDelegate {
 
         preferences.preferredHTTPSNavigationPolicy = .errorOnFailure
         // Nothing loads before the rules that filter it are in place.
-        await ContentBlocker.shared.prepare()
-        guard ContentBlocker.shared.enforcesHTTPS, let tab else { return (.cancel, preferences) }
-        if action.targetFrame?.isMainFrame == true {
+        guard let tab, await tab.prepare() else { return (.cancel, preferences) }
+        let isMainFrame = action.targetFrame?.isMainFrame == true
+        guard ContentBlocker.shared.enforcesHTTPS else {
+            if isMainFrame { showProtectionError(url, canContinue: false) }
+            return (.cancel, preferences)
+        }
+        if isMainFrame {
             requestedURL = url
-            tab.installRules(for: url)
+            if ContentBlocker.shared.refusesPages, !tab.isBlockingOff(for: url) {
+                showProtectionError(url, canContinue: true)
+                return (.cancel, preferences)
+            }
+            tab.installRulesForNavigation(to: url)
         }
         return (.allow, preferences)
     }
@@ -52,9 +60,24 @@ extension TabDelegate: WKNavigationDelegate {
     func webView(
         _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse
     ) async -> WKNavigationResponsePolicy {
-        if response.canShowMIMEType, !PagePolicy.isAttachment(response.response) { return .allow }
+        if response.canShowMIMEType, !PagePolicy.isAttachment(response.response) {
+            if response.isForMainFrame { tab?.installRules(for: response.response.url) }
+            return .allow
+        }
         if response.isForMainFrame { showDownloadError(name: response.response.suggestedFilename) }
         return .cancel
+    }
+
+    private func showProtectionError(_ url: URL?, canContinue: Bool) {
+        tab?.navigationDidFail()
+        tab?.loadError = canContinue
+            ? .init(
+                title: "Blocking isn’t available",
+                message: "Frame couldn’t set up its filter lists, so this page could load ads and trackers.",
+                url: url, isForLackOfBlocking: true)
+            : .init(
+                title: "Frame can’t load pages safely",
+                message: "The rule that keeps connections on HTTPS couldn’t be set up.", url: url)
     }
 
     private func showDownloadError(name: String?) {
@@ -79,7 +102,7 @@ extension TabDelegate: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-        tab?.navigationDidFail()
+        tab?.navigationDidFail(navigation)
         show(error)
     }
 
@@ -208,6 +231,14 @@ extension TabDelegate: WKUIDelegate {
     func webView(
         _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
         initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
+    ) async -> WKPermissionDecision {
+        .deny
+    }
+
+    /// Denied likewise. Before macOS 27 WebKit doesn’t ask; Frame has no entitlement for it either.
+    @available(macOS 27, *)
+    func webView(
+        _ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo
     ) async -> WKPermissionDecision {
         .deny
     }

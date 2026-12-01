@@ -16,7 +16,7 @@ final class FrameWebView: WKWebView {
         guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
         switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
         case .command: return ["l", "t", "w", "r", "n", "q", ",", "1", "2", "3", "4", "5", "6", "7", "8", "9"].contains(key)
-        case [.command, .shift]: return ["w", "[", "]", "{", "}"].contains(key)
+        case [.command, .shift]: return ["n", "w", "[", "]", "{", "}"].contains(key)
         default: return false
         }
     }

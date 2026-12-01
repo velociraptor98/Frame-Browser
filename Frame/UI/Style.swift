@@ -21,6 +21,9 @@ nonisolated enum Metrics {
 /// Colours from the designs in `Design`, which are dark. The light ones are its counterparts.
 extension Color {
     static let frameWindow = dynamic(dark: 0x1F1F21, light: 0xE4E4E7)
+    /// The only difference in a private window that shows on every page.
+    static let framePrivateWindow = dynamic(dark: 0x3A2A5E, light: 0xC9B8EE)
+    static let framePrivate = dynamic(dark: 0xBFA5FF, light: 0x5B3FA0)
     static let frameRail = dynamic(dark: 0x2B2B2D, light: 0xF4F4F6)
     static let framePage = dynamic(dark: 0x19191B, light: 0xFFFFFF)
     static let frameToolbar = dynamic(dark: 0x2A2A2D, light: 0xF7F7F9, opacity: 0.88)

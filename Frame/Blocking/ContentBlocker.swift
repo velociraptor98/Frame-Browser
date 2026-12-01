@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import WebKit
 
-/// The compiled blocking rules, and the sites the user has turned them off for.
+/// The compiled blocking rules.
 ///
 /// Pages wait for the rules (see `TabDelegate`), so nothing loads unfiltered at launch. Compiling
 /// takes a few seconds the first time and after a list update; otherwise WebKit has it on disk.
@@ -14,7 +14,8 @@ final class ContentBlocker {
     enum State { case preparing, ready, failed }
 
     private(set) var state = State.preparing
-    private(set) var allowedSites: [String]
+    /// The user chose to go on without blocking, as it isn't available. Until Frame quits.
+    var allowsUnfiltered = false
     private var rules: [WKContentRuleList] = []
     private var secureOnly: WKContentRuleList?
     /// Changes whenever tabs need to pick up different rules.
@@ -25,10 +26,7 @@ final class ContentBlocker {
     @ObservationIgnored private let defaults: UserDefaults
     private let store = WKContentRuleListStore.default()!
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        allowedSites = defaults.stringArray(forKey: SettingsKey.allowedSites) ?? []
-    }
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     // MARK: Getting ready
 
@@ -44,6 +42,8 @@ final class ContentBlocker {
 
     /// After the blocking level changed. Pages loaded from then on use it.
     func levelDidChange() { rebuild() }
+
+    func retryIfFailed() { if state == .failed || !enforcesHTTPS { rebuild() } }
 
     /// Looks for newer lists now and then, for as long as Frame runs.
     func startUpdating() {
@@ -144,47 +144,22 @@ final class ContentBlocker {
     /// What a tab's rules were set up for, so they're only replaced when needed.
     struct Installation: Equatable {
         fileprivate var generation: Int
-        fileprivate var blocks: Bool
+        fileprivate(set) var blocks: Bool
     }
 
     /// Whether plain HTTP is ruled out. If not, nothing may load.
     var enforcesHTTPS: Bool { secureOnly != nil }
 
-    /// Gives a tab the rules for a page. The HTTPS rule applies everywhere, without exceptions.
-    func install(in controller: WKUserContentController, for url: URL?, current: Installation?) -> Installation {
-        let wanted = Installation(generation: generation, blocks: !isAllowed(url))
+    /// Whether a page that wants blocking has to wait for the user to do without.
+    var refusesPages: Bool { state == .failed && !allowsUnfiltered }
+
+    /// Gives a tab its rules. The HTTPS rule applies everywhere, without exceptions.
+    func install(in controller: WKUserContentController, blocking: Bool, current: Installation?) -> Installation {
+        let wanted = Installation(generation: generation, blocks: blocking)
         guard wanted != current else { return wanted }
         controller.removeAllContentRuleLists()
         if let secureOnly { controller.add(secureOnly) }
         if wanted.blocks { rules.forEach(controller.add) }
         return wanted
-    }
-
-    // MARK: Exceptions
-
-    static func site(of url: URL?) -> String? {
-        guard let host = url?.asciiHost?.lowercased() else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
-
-    /// Whether the user turned blocking off for this page's site.
-    func isAllowed(_ url: URL?) -> Bool {
-        guard let site = Self.site(of: url) else { return false }
-        return allowedSites.contains { site == $0 || site.hasSuffix("." + $0) }
-    }
-
-    func setAllowed(_ allowed: Bool, for url: URL?) {
-        guard let site = Self.site(of: url) else { return }
-        if allowed {
-            if !isAllowed(url) { allowedSites.append(site) }
-        } else {
-            allowedSites.removeAll { site == $0 || site.hasSuffix("." + $0) }
-        }
-        defaults.set(allowedSites, forKey: SettingsKey.allowedSites)
-    }
-
-    func removeAllowed(_ site: String) {
-        allowedSites.removeAll { $0 == site }
-        defaults.set(allowedSites, forKey: SettingsKey.allowedSites)
     }
 }

@@ -140,7 +140,7 @@ struct BlockingTests {
     /// The whole chain, with the bundled lists, in a page. Compiling isn't proof: one exception
     /// that is too broad turns everything off.
     @Test func hidesAdsInARealPage() async throws {
-        let tab = BrowserTab()
+        let tab = BrowserTab(context: .makePrivate())
         await ContentBlocker.shared.prepare()
         tab.webView?.loadSimulatedRequest(
             URLRequest(url: URL(string: "https://frame-test.example/")!),
@@ -163,14 +163,14 @@ struct BlockingTests {
     @Test func siteExceptions() throws {
         let defaults = try #require(UserDefaults(suiteName: "FrameTests.sites"))
         defaults.removePersistentDomain(forName: "FrameTests.sites")
-        let blocker = ContentBlocker(defaults: defaults)
+        let exceptions = SiteExceptions(defaults: defaults)
         let page = URL(string: "https://www.example.com/a")!
-        blocker.setAllowed(true, for: page)
-        #expect(blocker.isAllowed(page))
-        #expect(blocker.isAllowed(URL(string: "https://shop.example.com")))
-        #expect(!blocker.isAllowed(URL(string: "https://notexample.com")))
-        #expect(ContentBlocker(defaults: defaults).isAllowed(page))
-        blocker.setAllowed(false, for: page)
-        #expect(!blocker.isAllowed(page))
+        exceptions.set(true, for: page)
+        #expect(exceptions.contains(page))
+        #expect(exceptions.contains(URL(string: "https://shop.example.com")))
+        #expect(!exceptions.contains(URL(string: "https://notexample.com")))
+        #expect(SiteExceptions(defaults: defaults).contains(page))
+        exceptions.set(false, for: page)
+        #expect(!exceptions.contains(page))
     }
 }

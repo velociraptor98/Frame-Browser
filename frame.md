@@ -82,12 +82,13 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 - [x] Favicons (bitmap only, HTTPS only, no cookies)
 - [x] Tabs: reorder by dragging
 - [ ] Tabs: restore closed tab
-- [ ] Private tabs (`WKWebsiteDataStore.nonPersistent()`)
+- [x] Private windows (⇧⌘N), each with a store of its own in memory
+- [x] Clear browsing data: by time, by site, or everything
 - [ ] History (stored locally, e.g. SwiftData)
 - [ ] Bookmarks
 - [ ] Downloads manager
 - [ ] Find in page, zoom
-- [ ] Settings window
+- [x] Settings window (search engine, blocking, browsing data)
 - [ ] Per-site permissions (camera, mic, location, notifications)
 
 ### Phase 4 — Signature features · TBD
@@ -128,8 +129,10 @@ Frame.app
 - **Window:** an empty system toolbar shapes the window and makes the title bar tall enough to hold the buttons where Frame's toolbar has them. They are the system's own, moved there, and parked outside the window (not hidden or transparent, which would disable Close and Minimize; moved at once, without animation, once the sliding toolbar has reached them) while the toolbar is away. macOS puts them back when it lays out the title bar, so they are checked again afterwards. It also treats the top of the window as a place to drag it by, so `isMovable` is off while the pointer is on a tab or the page up there
 - **Sidebar:** drawn by Frame. A sidebar `List` can't be given the design's sizes, ignores clicks in the outer part of a row, and keeps closed tabs around
 - **HTTPS only:** WebKit upgrades page loads without fallback, a content rule blocks every `http:`/`ws:` request, and App Transport Security has no exceptions. Each layer alone misses cases (ATS allows localhost and IP addresses). No bypass, so `http://localhost` doesn't open
-- **Blocking:** pages wait for the rules, so nothing loads unfiltered. Raise `FilterConverter.version` when its output changes, or cached rules are reused. Compiling proves nothing: one exception that is too broad turns everything off, so tests check a real page
-- **Data:** All local; nothing leaves the device by default
+- **Blocking:** pages wait for the rules, so nothing loads unfiltered; if the lists fail, only once the user agrees. Rules are the tab's, not the page's, so those for a site without blocking are only dropped once it answers, or the page before it could shed its own. Raise `FilterConverter.version` when its output changes, or cached rules are reused. Compiling proves nothing: one exception that is too broad turns everything off, so tests check a real page
+- **Data:** All local; nothing leaves the device by default. Every tab is made from a `BrowsingContext`, which owns the data store, the session for icons and the site exceptions. Normal windows share one (`BrowsingProfile`); each private window has its own, and nothing else may keep it
+- **Clearing:** WebKit's "remove all" leaves HSTS, alternative services and tracking-prevention records, and its default store can't be deleted. So Frame has a store of its own, and clearing everything starts another and deletes the old one. WebKit may refuse while it holds on to finished pages; Frame tries again every five minutes and at launch. The default store, used until December 2026, stays (cookies copied) until everything is cleared; its files go at the next launch
+- **Testing:** the app and its tests share a container with the Frame in use. Pass another bundle identifier to keep them apart: `PRODUCT_BUNDLE_IDENTIFIER='com.ikistudios.frame.dev.$(TARGET_NAME)'`
 - **Distribution:** direct download, notarized; sandboxed from the start so the App Store stays possible
 
 ---
@@ -140,10 +143,12 @@ Frame.app
 - The address shown is that of the page on screen, not what WebKit reports while something else loads: otherwise a page can appear under any site's name. What the user typed shows at once, without a lock (`PagePolicy`)
 - Files a server marks as attachments are never shown as pages
 - Dialogs can be silenced after the first; other apps open only after asking, and not on Return
-- Icons are the one kind of web content decoded in Frame's own process: few formats, limited size
+- Icons are the one kind of web content decoded in Frame's own process: few formats, limited size. Frame fetches them itself, as Safari would name itself, but without the blocking rules
+- Private windows leave nothing on disk; the Window menu doesn't show their page titles
+- Camera, microphone and location are always refused
 - Nothing about open windows is saved by macOS (page titles, window pictures)
 - Release builds have no debugging entitlement
-- Still missing: clearing browsing data, private tabs, downloads; a signing certificate (an ad-hoc build asks for the keychain again after each rebuild)
+- Still missing: link cleaning, Global Privacy Control (macOS 27), downloads; a signing certificate (an ad-hoc build asks for the keychain again after each rebuild)
 - Keep the app's own permissions (entitlements) minimal; consider App Sandbox
 - Sign and notarize every build
 - If self-updating: use Sparkle, keep signing keys offline/secure

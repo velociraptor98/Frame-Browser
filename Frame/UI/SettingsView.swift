@@ -5,6 +5,10 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.customSearchTemplate) private var customTemplate = ""
     @AppStorage(SettingsKey.blockingLevel) private var blockingLevel = BlockingLevel.default
     private let blocker = ContentBlocker.shared
+    private let profile = BrowsingProfile.shared
+    @State private var range = BrowsingProfile.Range.hour
+    @State private var isConfirming = false
+    @State private var isManagingSites = false
 
     var body: some View {
         Form {
@@ -27,9 +31,9 @@ struct SettingsView: View {
                     ForEach(BlockingLevel.allCases) { Text($0.name).tag($0) }
                 }
                 .onChange(of: blockingLevel) { blocker.levelDidChange() }
-                ForEach(blocker.allowedSites, id: \.self) { site in
+                ForEach(profile.context.exceptions.sites, id: \.self) { site in
                     LabeledContent("Not blocking on \(site)") {
-                        Button("Block Again") { blocker.removeAllowed(site) }
+                        Button("Block Again") { profile.context.exceptions.remove(site) }
                     }
                 }
             } footer: {
@@ -41,7 +45,40 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            Section {
+                LabeledContent("Clear browsing data") {
+                    HStack {
+                        Picker("Time range", selection: $range) {
+                            ForEach(BrowsingProfile.Range.allCases) { Text($0.name).tag($0) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        if profile.isClearing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Clear…") { isConfirming = true }
+                        }
+                    }
+                }
+                LabeledContent("Website data") {
+                    Button("Manage…") { isManagingSites = true }
+                }
+            } footer: {
+                Text("Private windows (⇧⌘N) keep nothing once they close.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+        .confirmationDialog("Clear browsing data: \(range.name.lowercased())?", isPresented: $isConfirming) {
+            Button("Clear", role: .destructive) { Task { await profile.clear(range) } }
+        } message: {
+            Text(range == .everything
+                ? "This removes all cookies, caches and other website data, signs you out of sites, turns blocking back on everywhere and closes all tabs in normal windows."
+                : "This removes cookies, caches and other website data from that time, and may sign you out of sites. Open pages can save data again.")
+        }
+        .sheet(isPresented: $isManagingSites) { WebsiteDataView() }
         .formStyle(.grouped)
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)

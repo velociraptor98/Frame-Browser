@@ -56,7 +56,7 @@ struct PagePolicyTests {
 struct AddressSpoofingTests {
     private func evilPage(_ script: String) async throws -> BrowserTab {
         await ContentBlocker.shared.prepare()
-        let tab = BrowserTab()
+        let tab = BrowserTab(context: .makePrivate())
         tab.webView?.loadSimulatedRequest(
             URLRequest(url: URL(string: "https://evil.example/")!),
             responseHTML: "<!doctype html><title>evil</title><script>\(script)</script>")
