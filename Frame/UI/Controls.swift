@@ -46,10 +46,12 @@ struct ToolButton: View {
 struct KeyCap: View {
     let key: String
     private let isSmall: Bool
+    private let height: CGFloat
 
-    init(_ key: String, isSmall: Bool = false) {
+    init(_ key: String, isSmall: Bool = false, height: CGFloat? = nil) {
         self.key = key
         self.isSmall = isSmall
+        self.height = height ?? (isSmall ? 18 : 22)
     }
 
     var body: some View {
@@ -57,7 +59,9 @@ struct KeyCap: View {
         Text(key)
             .font(.system(size: isSmall ? 11 : 12))
             .foregroundStyle(isSmall ? Color.frameSecondary : .frameControl)
-            .frame(width: isSmall ? 18 : 22, height: isSmall ? 18 : 22)
+            .padding(.horizontal, isSmall ? 4 : 6)
+            .frame(minWidth: isSmall ? 18 : 22)
+            .frame(height: height)
             .background(Color.overlay(isSmall ? 0.06 : 0.08, light: 0.05), in: shape)
             .overlay { if !isSmall { shape.strokeBorder(Color.overlay(0.1, light: 0.08)) } }
     }

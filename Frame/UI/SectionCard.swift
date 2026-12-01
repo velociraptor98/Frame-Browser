@@ -31,7 +31,7 @@ struct SectionCard: View {
         let tabs = tabs
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                SectionSymbol(section: section, side: 26).accessibilityHidden(true)
+                SectionSymbol(section: section, side: .small).accessibilityHidden(true)
                 Text(section.name).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
                 KeyCaps("⌘", String(section.number))
             }
@@ -104,7 +104,7 @@ struct SectionCard: View {
 
     private var emptyNote: some View {
         VStack(spacing: 0) {
-            SectionSymbol(section: section, side: 40).padding(.bottom, 12).accessibilityHidden(true)
+            SectionSymbol(section: section, side: .medium).padding(.bottom, 12).accessibilityHidden(true)
             Text("No tabs in \(section.name)").font(.system(size: 13, weight: .semibold)).padding(.bottom, 7)
             Text("Open a new tab here, or drag a tab\nonto this section’s dot.")
                 .font(.system(size: 12))

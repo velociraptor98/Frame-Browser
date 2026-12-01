@@ -54,6 +54,10 @@ struct BrowserCommands: Commands {
             Button("Previous Tab") { browser?.selectTab(offset: -1) }
                 .keyboardShortcut("{")
             Divider()
+            Button("Save Tab to Section") {
+                if let browser, !browser.saveSelectedTab() { NSSound.beep() }
+            }
+            .keyboardShortcut("d")
             Menu("Move Tab to Section") {
                 ForEach(1...TabSection.count, id: \.self) { number in
                     Button(TabSection.names[number - 1]) {

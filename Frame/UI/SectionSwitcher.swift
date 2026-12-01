@@ -11,7 +11,7 @@ struct SectionSwitcher: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            SectionSymbol(section: browser.currentSection, side: 40)
+            SectionSymbol(section: browser.currentSection, side: .medium)
                 .onHover { inside in
                     if inside { hover.enteredRow(current) } else { hover.leftRow(current) }
                 }
@@ -31,23 +31,58 @@ struct SectionSwitcher: View {
 /// A section's symbol on a tile in its colour.
 struct SectionSymbol: View {
     let section: TabSection
-    let side: CGFloat
+    let side: Side
+
+    enum Side: CGFloat {
+        case tiny = 20, small = 26, medium = 40, large = 48
+
+        var symbol: CGFloat {
+            switch self {
+            case .tiny: 12
+            case .small: 15
+            case .medium: 18
+            case .large: 24
+            }
+        }
+
+        var radius: CGFloat {
+            switch self {
+            case .tiny: 6
+            case .small: 7
+            case .medium: 10
+            case .large: 13
+            }
+        }
+    }
 
     var body: some View {
-        let isSmall = side < 30
-        let box: CGFloat = isSmall ? 50 / 3 : SymbolShape.box
-        SymbolShape(symbol: section.symbol)
-            .stroke(section.tint, style: StrokeStyle(lineWidth: 1.8 * box / SymbolShape.box, lineCap: .round, lineJoin: .round))
-            .frame(width: box, height: box)
-            .frame(width: side, height: side)
-            .background(section.tint.opacity(0.2), in: RoundedRectangle(cornerRadius: isSmall ? 7 : 10, style: .circular))
+        DesignSymbol(symbol: section.symbol, size: side.symbol)
+            .foregroundStyle(section.tint)
+            .frame(width: side.rawValue, height: side.rawValue)
+            .background(section.tint.opacity(0.2), in: RoundedRectangle(cornerRadius: side.radius, style: .circular))
     }
 }
 
-/// The design's own symbols.
-private nonisolated struct SymbolShape: Shape {
-    static let box: CGFloat = 20
-    let symbol: TabSection.Symbol
+/// One of the design's own symbols, in the foreground colour.
+struct DesignSymbol: View {
+    let symbol: SymbolShape.Symbol
+    let size: CGFloat
+    var isFilled = false
+
+    var body: some View {
+        let shape = SymbolShape(symbol: symbol)
+        shape
+            .stroke(style: StrokeStyle(lineWidth: 1.5 * size / SymbolShape.box, lineCap: .round, lineJoin: .round))
+            .background { if isFilled { shape.fill() } }
+            .frame(width: size, height: size)
+    }
+}
+
+nonisolated struct SymbolShape: Shape {
+    enum Symbol { case house, briefcase, book, leaf, bookmark }
+
+    static let box: CGFloat = 16
+    let symbol: Symbol
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -55,31 +90,36 @@ private nonisolated struct SymbolShape: Shape {
         switch symbol {
         case .house:
             path.addLines([
-                point(10, 4.8), point(15.6, 9.2), point(15.6, 15.6), point(11.85, 15.6), point(11.85, 12.05),
-                point(8.15, 12.05), point(8.15, 15.6), point(4.4, 15.6), point(4.4, 9.2),
+                point(3, 7.5), point(8, 3.2), point(13, 7.5), point(13, 13), point(9.6, 13),
+                point(9.6, 9.8), point(6.4, 9.8), point(6.4, 13), point(3, 13),
             ])
             path.closeSubpath()
         case .briefcase:
-            path.addRoundedRect(in: CGRect(x: 3.85, y: 6.6, width: 12.3, height: 9), cornerSize: CGSize(width: 1.9, height: 1.9), style: .circular)
-            path.move(to: point(3.85, 10.5))
-            path.addLine(to: point(16.15, 10.5))
-            path.addLines([point(7.85, 6.6), point(7.85, 5.8), point(8.5, 5.15), point(11.5, 5.15), point(12.15, 5.8), point(12.15, 6.6)])
+            path.addRoundedRect(in: CGRect(x: 2.5, y: 5, width: 11, height: 8), cornerSize: CGSize(width: 1.8, height: 1.8), style: .circular)
+            path.addLines([point(6, 5), point(6, 3.8), point(10, 3.8), point(10, 5)])
+            path.move(to: point(2.5, 8.5))
+            path.addLine(to: point(13.5, 8.5))
         case .book:
-            path.move(to: point(10, 5.2))
-            path.addCurve(to: point(4.25, 4.4), control1: point(8.6, 4.5), control2: point(6.6, 4.4))
-            path.addLine(to: point(4.25, 14.7))
-            path.addCurve(to: point(10, 15.6), control1: point(6.6, 14.7), control2: point(8.6, 14.9))
-            path.addCurve(to: point(15.75, 14.7), control1: point(11.4, 14.9), control2: point(13.4, 14.7))
-            path.addLine(to: point(15.75, 4.4))
-            path.addCurve(to: point(10, 5.2), control1: point(13.4, 4.4), control2: point(11.4, 4.5))
-            path.addLine(to: point(10, 15.6))
-        case .leaf:
-            path.move(to: point(4.2, 15.9))
-            path.addCurve(to: point(16, 4.1), control1: point(4, 8.6), control2: point(8, 4))
-            path.addCurve(to: point(4.2, 15.9), control1: point(16, 12), control2: point(11.4, 16))
+            path.move(to: point(8, 4.2))
+            path.addCurve(to: point(2.8, 3.2), control1: point(6.6, 3.3), control2: point(4.6, 3))
+            path.addLine(to: point(2.8, 12.4))
+            path.addCurve(to: point(8, 13.4), control1: point(4.6, 12.2), control2: point(6.6, 12.5))
+            path.addCurve(to: point(13.2, 12.4), control1: point(9.4, 12.5), control2: point(11.4, 12.2))
+            path.addLine(to: point(13.2, 3.2))
+            path.addCurve(to: point(8, 4.2), control1: point(11.4, 3), control2: point(9.4, 3.3))
             path.closeSubpath()
-            path.move(to: point(5, 15))
-            path.addLine(to: point(11.3, 8.7))
+            path.move(to: point(8, 4.2))
+            path.addLine(to: point(8, 13.4))
+        case .leaf:
+            path.move(to: point(3.5, 12.5))
+            path.addCurve(to: point(13, 3.5), control1: point(3.5, 6.5), control2: point(7, 3.5))
+            path.addCurve(to: point(4, 13), control1: point(13, 9.5), control2: point(10, 13))
+            path.closeSubpath()
+            path.move(to: point(3.5, 12.5))
+            path.addLine(to: point(9, 7))
+        case .bookmark:
+            path.addLines([point(4, 2.2), point(12, 2.2), point(12, 13.8), point(8, 10.8), point(4, 13.8)])
+            path.closeSubpath()
         }
         let scale = min(rect.width, rect.height) / Self.box
         return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
@@ -130,10 +170,9 @@ private struct SectionDot: View {
 }
 
 extension TabSection {
-    nonisolated enum Symbol: CaseIterable { case house, briefcase, book, leaf }
-
-    var symbol: Symbol { Symbol.allCases[number - 1] }
+    var symbol: SymbolShape.Symbol { Self.symbols[number - 1] }
     var tint: Color { Self.tints[number - 1] }
 
+    private static let symbols: [SymbolShape.Symbol] = [.house, .briefcase, .book, .leaf]
     private static let tints: [Color] = [.sectionTerracotta, .sectionGreen, .sectionBlue, .sectionYellow]
 }

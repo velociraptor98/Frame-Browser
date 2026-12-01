@@ -15,7 +15,7 @@ struct SectionTests {
         let browser = BrowserModel.makePrivate()
         #expect(browser.sections.map(\.number) == [1, 2, 3, 4])
         #expect(browser.sections.map(\.name) == ["Personal", "Work", "Reading", "Side project"])
-        #expect(browser.sections.map(\.symbol) == TabSection.Symbol.allCases)
+        #expect(browser.sections.map(\.symbol) == [.house, .briefcase, .book, .leaf])
         #expect(browser.currentSection === browser.sections[0])
         #expect(browser.sections.map(\.tabs.count) == [1, 0, 0, 0])
     }

@@ -75,7 +75,7 @@ struct SettingsView: View {
             Button("Clear", role: .destructive) { Task { await profile.clear(range) } }
         } message: {
             Text(range == .everything
-                ? "This removes all cookies, caches and other website data, signs you out of sites, turns blocking back on everywhere and closes all tabs in normal windows."
+                ? "This removes all cookies, caches and other website data, signs you out of sites, turns blocking back on everywhere and closes all tabs in normal windows. Saved tabs stay."
                 : "This removes cookies, caches and other website data from that time, and may sign you out of sites. Open pages can save data again.")
         }
         .sheet(isPresented: $isManagingSites) { WebsiteDataView() }

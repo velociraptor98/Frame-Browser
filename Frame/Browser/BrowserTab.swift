@@ -102,10 +102,12 @@ final class BrowserTab: Identifiable {
     /// What the address panel shows: the host, which is the part that matters for trust.
     var displayAddress: String {
         guard let url = loadError?.url ?? url else { return "" }
-        guard let host = url.asciiHost, !host.isEmpty else { return url.absoluteString }
-        let port = url.port.map { ":\($0)" } ?? ""
-        return (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) + port
+        guard let host = url.displayHost else { return url.absoluteString }
+        return host + (url.port.map { ":\($0)" } ?? "")
     }
+
+    /// The address of the page on screen; `nil` while another loads, as its title isn't known yet.
+    var pageURL: URL? { loadError == nil && requested == nil ? url : nil }
 
     // MARK: Blocking
 
@@ -254,6 +256,7 @@ final class BrowserTab: Identifiable {
                 favicon = image
                 faviconHost = page.asciiHost
             }
+            browser?.pageDidSettle(self)
         }
     }
 

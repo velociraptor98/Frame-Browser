@@ -9,6 +9,8 @@ final class BrowserModel {
     /// Where this window's pages keep their data.
     @ObservationIgnored private(set) var context: BrowsingContext
     let isPrivate: Bool
+    /// The pages kept in each section, which private windows only read.
+    let saved: SavedTabs
     let sections = (1...TabSection.count).map { TabSection(number: $0) }
     /// The section on display, which always has a tab.
     private(set) var currentSection: TabSection
@@ -25,17 +27,22 @@ final class BrowserModel {
     private(set) var addressFocusRequest = 0
     /// Bumped to show or hide the current section's list of tabs.
     private(set) var tabListRequest = 0
+    /// Bumped to show that the selected tab is saved.
+    private(set) var savedRequest = 0
 
     /// A window that shares its data with the other normal ones.
-    convenience init(profile: BrowsingProfile = .shared) {
-        self.init(context: profile.context)
+    convenience init(profile: BrowsingProfile = .shared, saved: SavedTabs = .shared) {
+        self.init(context: profile.context, saved: saved)
         profile.register(self)
     }
 
-    static func makePrivate() -> BrowserModel { BrowserModel(context: .makePrivate()) }
+    static func makePrivate(saved: SavedTabs = .shared) -> BrowserModel {
+        BrowserModel(context: .makePrivate(), saved: saved)
+    }
 
-    private init(context: BrowsingContext) {
+    private init(context: BrowsingContext, saved: SavedTabs) {
         self.context = context
+        self.saved = saved
         isPrivate = context.isPrivate
         currentSection = sections[0]
         recentSections = sections
@@ -155,6 +162,44 @@ final class BrowserModel {
         section.insert(tab, after: section.tabs.last)
         blank.forEach(section.remove)
         shutDown(blank)
+    }
+
+    // MARK: Saved tabs
+
+    /// Not from a private window, which leaves nothing behind.
+    func canSave(_ tab: BrowserTab) -> Bool { !isPrivate && SavedTab.address(tab.pageURL) != nil }
+
+    /// Whether the tab's section has its page.
+    func isSaved(_ tab: BrowserTab) -> Bool { savedTab(for: tab) != nil }
+
+    func toggleSaved(_ tab: BrowserTab) {
+        guard canSave(tab), let section = section(of: tab) else { return }
+        if let kept = savedTab(for: tab) { saved.remove(kept, from: section) } else { save(tab, in: section) }
+    }
+
+    /// - Returns: whether the tab's page can be saved.
+    func saveSelectedTab() -> Bool {
+        guard canSave(selectedTab) else { return false }
+        save(selectedTab, in: currentSection) // does nothing if it is already
+        savedRequest += 1
+        return true
+    }
+
+    /// A page has its title and icon.
+    func pageDidSettle(_ tab: BrowserTab) {
+        guard !isPrivate, let section = section(of: tab) else { return }
+        saved.complete(tab.pageURL, title: tab.title, icon: tab.favicon, in: section)
+    }
+
+    func openInNewTab(_ tab: SavedTab) {
+        newTab()
+        open(.visit(tab.url))
+    }
+
+    private func savedTab(for tab: BrowserTab) -> SavedTab? { section(of: tab).flatMap { saved.find(tab.pageURL, in: $0) } }
+
+    private func save(_ tab: BrowserTab, in section: TabSection) {
+        saved.save(tab.pageURL, title: tab.title.isEmpty ? tab.pageURL?.displayHost ?? "" : tab.title, icon: tab.favicon, in: section)
     }
 
     // MARK: Closing

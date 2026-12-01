@@ -2,7 +2,7 @@
 
 > A small, fast, private web browser for macOS, built on WebKit with ad and tracker blocking built in.
 
-_Status: Draft · Last updated: 2026-11-30_
+_Status: Draft · Last updated: 2026-12-01_
 
 ---
 
@@ -44,13 +44,14 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 **Chosen direction:** Minimal + vertical tab rail, with privacy-first defaults (blocking and link cleaning on; normal cookies kept, so people stay signed in)
 
 ### UI notes
-- `Design/sections.pdf` is the current reference: pages 1–6 are the start page, toolbar and tab preview as before, 7–11 the sections. Its pages are pictures at 3x. How things move came from an earlier `animations.html` and is in `Frame/UI/Motion.swift` (off with Reduce Motion); sizes and colours are in `Frame/UI/Style.swift`. The design is dark only, so the light colours are Frame's own counterparts
-- The logo (`C3 · Terracotta brush stroke`) and the start page (`1 · Start page`, which replaces the one in `frame.html`) came as pictures only, so the art is cut from them: the app icon from the large tile, and the stroke lifted off its background as paint that is drawn at part strength. Its top edge is cut off in the design; that bit was completed from the stroke's own lower edge and shows only in narrow windows. `StartLayout` places it all
-- Not built yet from the design: favourites (start page and pinned tabs), search suggestions, history and open tabs in the address list, the privacy report (the shield turns blocking off for a site), and in the tab preview Add Bookmark and Mute (WebKit has no public way to mute a page)
-- The tab rail is a 56 pt rounded panel: the current section's symbol and a dot per section on top, then a 40 pt button per tab of the current section. Hovering one shows its close button beside the icon, with equal gaps, and, after half a second, a preview with an arrow to the tab: title, address, copy link. Duplicate and Close Others are in the right-click menu
+- `Design/sections_bookmark.html` is the current reference for sections, saved tabs and start pages. It unpacks into pages of plain HTML, so sizes, colours, symbols and strokes come from its source. `Design/sections.pdf` has the rest as pictures: pages 1–6 the toolbar, address list and tab preview (its start page is superseded). How things move came from an earlier `animations.html` and is in `Frame/UI/Motion.swift` (off with Reduce Motion); sizes and colours are in `Frame/UI/Style.swift`. The design is dark only, so the light colours are Frame's own counterparts
+- The app icon is cut from a picture of the logo (`C3 · Terracotta brush stroke`). Each section's stroke was drawn by WebKit from the design's SVG, on a clear background, as its filters can't be drawn here; it is shown at part strength, and `StartLayout` places it
+- Not built yet from the design: pinned tabs, search suggestions, history and open tabs in the address list, the privacy report (the shield turns blocking off for a site), and Mute in the tab preview (WebKit has no public way to mute a page)
+- The tab rail is a 56 pt rounded panel: the current section's symbol and a dot per section on top, then a 40 pt button per tab of the current section. Hovering one shows its close button beside the icon, with equal gaps, and, after half a second, a preview with an arrow to the tab: title, address, copy link, and a bookmark that saves the page. Duplicate and Close Others are in the right-click menu
 - Sections are Personal, Work, Reading and Side project, each with a symbol (drawn in `SymbolShape`) and a tint. Hovering a dot lists that section's tabs in a card; a dot in the section's tint marks its current tab, so that it never looks hovered or selected. ⌘1–4 switch sections; ⇧⌘\ opens the current one's card for the keyboard (arrows, Return, ⌘W, ⌘1–4, Escape). ⌘T with a card open makes a tab in its section, as the card says. Tabs move by dragging onto a dot, from the right-click menu or the Tab menu
 - The toolbar, window buttons included, is a card that floats over the page when the pointer reaches the top edge; ⌘L shows it too. The page never moves
-- An empty tab shows the start page. Typing there goes to the toolbar's address field, which has the keyboard all along and appears around what is typed. Moving the keyboard between two fields lost keys
+- Saved tabs are Frame's bookmarks. ⌘D or the bookmark in a tab's preview keeps the page in the tab's section; ⌘D only ever saves, and answers by showing the preview for two seconds. Each section's start page shows its own: Personal as tiles, Work and Side project as rows, Reading as cards with the newest first. The design doesn't say how Side project looks when filled. They open in the empty tab, or in a new one with ⌘; the right-click menu moves and removes them
+- An empty tab shows its section's start page. Typing there goes to the toolbar's address field, which has the keyboard all along and appears around what is typed. Moving the keyboard between two fields lost keys
 
 ---
 
@@ -89,7 +90,8 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 - [x] Private windows (⇧⌘N), each with a store of its own in memory
 - [x] Clear browsing data: by time, by site, or everything
 - [ ] History (stored locally, e.g. SwiftData)
-- [ ] Bookmarks
+- [x] Saved tabs, per section (Frame's bookmarks)
+- [ ] Saved tabs: renaming, reordering, import and export
 - [ ] Downloads manager
 - [ ] Find in page, zoom
 - [x] Settings window (search engine, blocking, browsing data)
@@ -137,6 +139,7 @@ Frame.app
 - **Blocking:** pages wait for the rules, so nothing loads unfiltered; if the lists fail, only once the user agrees. Rules are the tab's, not the page's, so those for a site without blocking are only dropped once it answers, or the page before it could shed its own. Raise `FilterConverter.version` when its output changes, or cached rules are reused. Compiling proves nothing: one exception that is too broad turns everything off, so tests check a real page
 - **Hiding:** the ~39,000 plain class names and IDs hidden on every page are looked up by a script in a world of its own (`GenericHiding`), not matched by rules, which cost each page 40 ms and each frame 20. It hides at once and respects the lists' exempted pages. Two things rules do and it doesn't: reach into shadow DOM, and beat an inline `!important` (neither came up on 23 sites). The remaining general rules apply to the page only, not to frames
 - **Data:** All local; nothing leaves the device by default. Every tab is made from a `BrowsingContext`, which owns the data store, the session for icons and the site exceptions. Normal windows share one (`BrowsingProfile`); each private window has its own, and nothing else may keep it
+- **Saved tabs:** one property list (`SavedTabs`), shared by all windows, with the icons Frame had already decoded, made into PNGs again. Only `https:` addresses, without any name or password in them, and only once the page is on screen, as its title belongs to the page before until then. A file that can't be read is set aside, not overwritten. Clearing browsing data leaves them alone. Private windows show them but can't add to them
 - **Clearing:** WebKit's "remove all" leaves HSTS, alternative services and tracking-prevention records, and its default store can't be deleted. So Frame has a store of its own, and clearing everything starts another and deletes the old one. WebKit may refuse while it holds on to finished pages; Frame tries again every five minutes and at launch. The default store, used until December 2026, stays (cookies copied) until everything is cleared; its files go at the next launch
 - **Memory:** four things in Apple's frameworks keep objects forever unless avoided, and the `leaks` tool sees none of them, so count objects with `heap` over repeated use. A script message handler and its controller hold each other until the handler is removed (`HidingScript.remove`). `URLSession.bytes` leaks its task unless read to the end, even when cancelled (hence `LimitedDownload`). A `URLSession` stays until it is invalidated, so `IconSession` does that once nothing uses it. Replacing a page with `about:blank` just before its web view goes leaks its history entry. SwiftUI also keeps a state's previous value, so `@State` never holds a tab, and it makes `BrowserView` more often than it shows it, so the browser is made lazily
 - **Testing:** the app and its tests share a container with the Frame in use. Pass another bundle identifier to keep them apart: `PRODUCT_BUNDLE_IDENTIFIER='com.ikistudios.frame.dev.$(TARGET_NAME)'`
