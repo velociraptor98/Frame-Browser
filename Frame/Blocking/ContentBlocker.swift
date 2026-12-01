@@ -17,6 +17,7 @@ final class ContentBlocker {
     /// The user chose to go on without blocking, as it isn't available. Until Frame quits.
     var allowsUnfiltered = false
     private var rules: [WKContentRuleList] = []
+    private var hiding: HidingScript?
     private var secureOnly: WKContentRuleList?
     /// Changes whenever tabs need to pick up different rules.
     private var generation = 0
@@ -80,7 +81,8 @@ final class ContentBlocker {
         var loaded = await compiled(level, bundledOnly: false)
         if loaded == nil { loaded = await compiled(level, bundledOnly: true) }
         if let loaded {
-            rules = loaded
+            rules = loaded.rules
+            hiding = loaded.hiding
             state = .ready
         } else if rules.isEmpty {
             state = .failed
@@ -88,18 +90,18 @@ final class ContentBlocker {
         generation += 1
     }
 
-    private func compiled(_ level: BlockingLevel, bundledOnly: Bool) async -> [WKContentRuleList]? {
+    private func compiled(_ level: BlockingLevel, bundledOnly: Bool) async -> (rules: [WKContentRuleList], hiding: HidingScript)? {
         guard let source = await Self.source(level, bundledOnly: bundledOnly) else { return nil }
 
         let manifest = defaults.dictionary(forKey: SettingsKey.compiledLists) as? [String: Int] ?? [:]
-        if let count = manifest[source.key], count > 0 {
+        if let count = manifest[source.key], count > 0, let hiding = await Self.savedHiding(for: source.key) {
             var cached: [WKContentRuleList] = []
             for index in 0..<count {
                 // Fails after a macOS update that changes WebKit's format; then compile again.
                 guard let list = try? await store.contentRuleList(forIdentifier: "\(source.key)-\(index)") else { break }
                 cached.append(list)
             }
-            if cached.count == count { return cached }
+            if cached.count == count { return (cached, HidingScript(hiding.names, source: hiding.script)) }
         }
 
         let output = await Self.convert(source.texts)
@@ -110,12 +112,42 @@ final class ContentBlocker {
                 forIdentifier: "\(source.key)-\(index)", encodedContentRuleList: json) else { return nil }
             lists.append(list)
         }
+        guard let hiding = await Self.save(output.hiding, for: source.key) else { return nil }
         defaults.set([source.key: lists.count], forKey: SettingsKey.compiledLists)
         for identifier in await store.availableIdentifiers() ?? []
         where identifier != "secure-only" && !identifier.hasPrefix(source.key) {
             try? await store.removeContentRuleList(forIdentifier: identifier)
         }
-        return lists
+        return (lists, HidingScript(hiding.names, source: hiding.script))
+    }
+
+    // MARK: Names, kept beside the compiled rules
+
+    private nonisolated static let hidingFile = URL.applicationSupportDirectory.appending(path: "Frame/Hiding.plist")
+
+    private nonisolated struct SavedHiding: Codable, Sendable {
+        var key: String
+        var names: GenericHiding
+        var script: String
+    }
+
+    @concurrent
+    private nonisolated static func savedHiding(for key: String) async -> SavedHiding? {
+        guard let data = try? Data(contentsOf: hidingFile),
+              let saved = try? PropertyListDecoder().decode(SavedHiding.self, from: data), saved.key == key else { return nil }
+        return saved
+    }
+
+    /// - Returns: `nil` only if it can't be encoded. Without the file, the rules are compiled again at the next launch.
+    @concurrent
+    private nonisolated static func save(_ names: GenericHiding, for key: String) async -> SavedHiding? {
+        let saved = SavedHiding(key: key, names: names, script: names.makeScript())
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        guard let data = try? encoder.encode(saved) else { return nil }
+        try? FileManager.default.createDirectory(at: hidingFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: hidingFile, options: .atomic)
+        return saved
     }
 
     private nonisolated struct Source: Sendable {
@@ -145,6 +177,7 @@ final class ContentBlocker {
     struct Installation: Equatable {
         fileprivate var generation: Int
         fileprivate(set) var blocks: Bool
+        fileprivate(set) var hides: Bool
     }
 
     /// Whether plain HTTP is ruled out. If not, nothing may load.
@@ -154,12 +187,15 @@ final class ContentBlocker {
     var refusesPages: Bool { state == .failed && !allowsUnfiltered }
 
     /// Gives a tab its rules. The HTTPS rule applies everywhere, without exceptions.
-    func install(in controller: WKUserContentController, blocking: Bool, current: Installation?) -> Installation {
-        let wanted = Installation(generation: generation, blocks: blocking)
+    func install(in controller: WKUserContentController, for url: URL?, blocking: Bool, current: Installation?) -> Installation {
+        let hides = blocking && hiding?.spares(url) == false
+        let wanted = Installation(generation: generation, blocks: blocking, hides: hides)
         guard wanted != current else { return wanted }
         controller.removeAllContentRuleLists()
         if let secureOnly { controller.add(secureOnly) }
         if wanted.blocks { rules.forEach(controller.add) }
+        HidingScript.remove(from: controller)
+        if wanted.hides { hiding?.add(to: controller) }
         return wanted
     }
 }

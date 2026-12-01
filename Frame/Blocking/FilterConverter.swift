@@ -7,13 +7,15 @@ import Foundation
 /// expressions. A dropped rule never turns into a broader one.
 nonisolated struct FilterConverter {
     /// Part of the cache key. Raise it whenever the output changes.
-    static let version = 2
+    static let version = 3
     /// WebKit accepts 150,000 rules per list.
     static let maximumRules = 140_000
 
     struct Output: Sendable {
         /// JSON rule lists, all of which must be installed.
         var lists: [String] = []
+        /// What a script hides instead of rules.
+        var hiding = GenericHiding()
         var ruleCount = 0
         var skipped = 0
     }
@@ -41,6 +43,9 @@ nonisolated struct FilterConverter {
     private var hidingExceptions: [String] = []
     private var genericHidingExceptions: [String] = []
 
+    private var sparedDomains: Set<String> = []
+    private var sparedPages: [String] = []
+
     private var genericSelectors: [(selector: String, excluded: [String])] = []
     private var specificSelectors: [(selector: String, domains: [String])] = []
     /// Selector → domains it must not apply to; an empty list means everywhere.
@@ -65,6 +70,9 @@ nonisolated struct FilterConverter {
         let tail = spareNavigations + navigationBlocks + exceptions + importantBlocks + pageExceptions
 
         var result = Output(skipped: skipped)
+        result.hiding = GenericHiding(
+            names: Set(genericSelectors.filter(isLookedUp).map(\.selector)),
+            sparedDomains: sparedDomains, sparedPages: sparedPages)
         func emit(_ rules: [String]) {
             result.lists.append("[" + rules.joined(separator: ",\n") + "]")
             result.ruleCount += rules.count
@@ -138,14 +146,21 @@ nonisolated struct FilterConverter {
         }
     }
 
+    /// Whether the script can hide it: the same name everywhere, without exceptions.
+    private func isLookedUp(_ rule: (selector: String, excluded: [String])) -> Bool {
+        rule.excluded.isEmpty && selectorExceptions[rule.selector] == nil && GenericHiding.isName(rule.selector)
+    }
+
     private func genericHiding() -> [String] {
         genericSelectors.compactMap { rule in
+            if isLookedUp(rule) { return nil }
             var excluded = rule.excluded
             if let exceptions = selectorExceptions[rule.selector] {
                 if exceptions.isEmpty { return nil }
                 excluded += exceptions
             }
-            return Self.hide(rule.selector, Self.condition(excluded, include: false))
+            // Not in frames, each of which would have to match all of them.
+            return Self.hide(rule.selector, #","load-context":["top-frame"]"# + Self.condition(excluded, include: false))
         }
     }
 
@@ -202,6 +217,11 @@ nonisolated struct FilterConverter {
                 page = #","if-top-url":[\#(Self.quoted(filter))]"#
             } else { skipped += 1; return }
             let rule = #"{"trigger":{"url-filter":".*"\#(page)},"action":{"type":"ignore-previous-rules"}}"#
+            if filter == ".*" {
+                for domain in options.domains {
+                    if domain.hasSuffix(".*") { sparedPages.append(Self.address(of: domain)) } else { sparedDomains.insert(domain) }
+                }
+            } else { sparedPages.append(filter) }
             if options.document { pageExceptions.append(rule) }
             if options.elementHide { hidingExceptions.append(rule) }
             if options.genericHide { genericHidingExceptions.append(rule) }
@@ -396,15 +416,17 @@ nonisolated struct FilterConverter {
         guard !domains.isEmpty else { return "" }
         // "site.*" can only be written as an address pattern, and the two forms can't be mixed.
         if domains.contains(where: { $0.hasSuffix(".*") }) {
-            let patterns = domains.map { domain -> String in
-                let escape = { (text: Substring) in text.replacingOccurrences(of: ".", with: #"\."#) }
-                return domain.hasSuffix(".*")
-                    ? #"^[^:]+://+([^:/]+\.)?"# + escape(domain.dropLast(2)) + #"\.[^:/]+[:/]"#
-                    : #"^[^:]+://+([^:/]+\.)?"# + escape(domain[...]) + "[:/]"
-            }
-            return #",""# + (include ? "if" : "unless") + #"-top-url":["# + patterns.map(quoted).joined(separator: ",") + "]"
+            return #",""# + (include ? "if" : "unless") + #"-top-url":["# + domains.map { quoted(address(of: $0)) }.joined(separator: ",") + "]"
         }
         return #",""# + (include ? "if" : "unless") + #"-domain":["# + domains.map { "\"*\($0)\"" }.joined(separator: ",") + "]"
+    }
+
+    /// A domain as a pattern for addresses.
+    private static func address(of domain: String) -> String {
+        let escape = { (text: Substring) in text.replacingOccurrences(of: ".", with: #"\."#) }
+        return domain.hasSuffix(".*")
+            ? #"^[^:]+://+([^:/]+\.)?"# + escape(domain.dropLast(2)) + #"\.[^:/]+[:/]"#
+            : #"^[^:]+://+([^:/]+\.)?"# + escape(domain[...]) + "[:/]"
     }
 
     private static func quoted(_ text: String) -> String {

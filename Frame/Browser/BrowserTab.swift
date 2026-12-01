@@ -118,7 +118,7 @@ final class BrowserTab: Identifiable {
     func installRules(for url: URL?) {
         guard let controller = webView?.configuration.userContentController else { return }
         installedRules = ContentBlocker.shared.install(
-            in: controller, blocking: !isBlockingOff(for: url), current: installedRules)
+            in: controller, for: url, blocking: !isBlockingOff(for: url), current: installedRules)
     }
 
     /// The rules also apply to the page still on screen. It must not be able to shed its own by

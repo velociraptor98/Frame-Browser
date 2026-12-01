@@ -93,9 +93,14 @@ struct BlockingTests {
     }
 
     @Test func hiding() throws {
-        let rules = try convert("##.ad\n~a.com##.x\nb.com##.y\nc.*##.z\nd.com#@#.ad\ne.com,f.com##.w\ne.com#@#.w\n##.gone\n#@#.gone")
+        let lines = "##.name\n###id\n##.ad\n~a.com##.x\nb.com##.y\nc.*##.z\nd.com#@#.ad\ne.com,f.com##.w\ne.com#@#.w\n##.gone\n#@#.gone\n##.a .b\n##div.c\n##.é"
+        // Plain names that apply everywhere are the script's; everything else stays a rule.
+        #expect(FilterConverter.convert([lines]).hiding.names == [".name", "#id"])
+        let rules = try convert(lines)
         let bySelector = Dictionary(uniqueKeysWithValues: rules.map { ($0.action.selector ?? "", $0.trigger) })
-        #expect(Set(bySelector.keys) == [".ad", ".x", ".y", ".z", ".w"])
+        #expect(Set(bySelector.keys) == [".ad", ".x", ".y", ".z", ".w", ".a .b", "div.c", ".é"])
+        for selector in [".ad", ".x", ".a .b"] { #expect(bySelector[selector]?.loadContext == ["top-frame"]) }
+        #expect(bySelector[".y"]?.loadContext == nil)
         #expect(bySelector[".ad"]?.unlessDomain == ["*d.com"])
         #expect(bySelector[".x"]?.unlessDomain == ["*a.com"])
         #expect(bySelector[".y"]?.ifDomain == ["*b.com"])
@@ -104,7 +109,7 @@ struct BlockingTests {
     }
 
     @Test func exceptionsNeverApplyEverywhere() throws {
-        let rules = try convert("##.ad\n@@*$generichide,domain=a.com|b.com\n@@*$generichide\n@@||c.com^$generichide\n@@*$document,domain=~d.com")
+        let rules = try convert("##.a .b\n@@*$generichide,domain=a.com|b.com\n@@*$generichide\n@@||c.com^$generichide\n@@*$document,domain=~d.com")
         let exceptions = rules.filter { $0.action.type == "ignore-previous-rules" }
         #expect(exceptions.count == 2)
         #expect(exceptions.contains { $0.trigger.ifDomain == ["*a.com", "*b.com"] })
