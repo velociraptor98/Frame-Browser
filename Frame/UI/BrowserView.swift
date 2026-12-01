@@ -30,7 +30,7 @@ struct BrowserView: View {
     /// The first window button's left edge, and the middle of the toolbar.
     private var buttonsPosition: CGPoint {
         CGPoint(
-            x: Metrics.pageX + Metrics.toolbarInset + PageToolbar.padding,
+            x: Metrics.pageX + Metrics.toolbarSideInset + PageToolbar.padding,
             y: Metrics.gap + Metrics.toolbarInset + Metrics.toolbarHeight / 2)
     }
 
@@ -77,7 +77,8 @@ struct BrowserView: View {
         // Always there, because its address field has the keyboard while the start page shows.
         PageToolbar(isShown: showsToolbar, hasWindowButtons: !isFullScreen)
             .onHover { isPointerOverToolbar = $0 }
-            .padding(Metrics.toolbarInset)
+            .padding(.vertical, Metrics.toolbarInset)
+            .padding(.horizontal, Metrics.toolbarSideInset)
             .offset(y: showsToolbar ? 0 : -Motion.toolbarSlide)
             .opacity(showsToolbar ? 1 : 0)
             .allowsHitTesting(showsToolbar)

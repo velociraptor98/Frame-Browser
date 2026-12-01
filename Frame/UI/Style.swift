@@ -13,6 +13,8 @@ nonisolated enum Metrics {
 
     /// The toolbar floats this far inside the page.
     static let toolbarInset: CGFloat = 10
+    /// At the sides it stays clear of a permanent scroll bar, which is 17 wide.
+    static let toolbarSideInset: CGFloat = 24
     static let toolbarHeight: CGFloat = 50
     static let toolbarRadius: CGFloat = 18
     static let controlHeight: CGFloat = 34

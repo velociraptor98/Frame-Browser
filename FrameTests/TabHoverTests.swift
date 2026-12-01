@@ -19,8 +19,10 @@ struct TabHoverTests {
         let hover = TabHover(), target = TabHover.Target.tab(UUID())
         hover.enteredRow(target)
         hover.leftRow(target)
+        // Not a fixed time: other tests may keep the main thread busy for longer.
+        for _ in 0..<100 where hover.row != nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(hover.row == nil)
         try await Task.sleep(for: .milliseconds(900))
         #expect(hover.shown == nil)
-        #expect(hover.row == nil)
     }
 }

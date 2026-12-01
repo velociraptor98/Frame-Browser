@@ -69,6 +69,8 @@ struct SectionCard: View {
             .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: max(RowMetrics.height, min(CGFloat(tabs.count) * RowMetrics.height + Self.listInset, room)))
+            .clipped() // macOS lets it scroll on under the title bar, and so over the header
+            .contentShape(.rect)
             // Not `scrollTo`, which misses while the card is still growing.
             .defaultScrollAnchor(UnitPoint(x: 0.5, y: tabs.count > 1 ? CGFloat(selected) / CGFloat(tabs.count - 1) : 0), for: .initialOffset)
             .onChange(of: hover.highlight) { _, index in
