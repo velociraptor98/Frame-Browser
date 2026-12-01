@@ -6,9 +6,10 @@ final class TabDelegate: NSObject {
     weak var tab: BrowserTab?
     /// The page being loaded, as of its latest redirect. Errors only name the first address.
     private var requestedURL: URL?
+    private var dialogs = DialogLimiter()
 
-    /// Schemes WebKit loads itself. Everything else belongs to another app.
-    private static let webSchemes: Set<String> = ["http", "https", "about", "blob", "data", "file", "javascript"]
+    /// The user asked for a page, so it gets to show dialogs again.
+    func userNavigated() { dialogs = DialogLimiter() }
 }
 
 // MARK: - Navigation
@@ -21,12 +22,19 @@ extension TabDelegate: WKNavigationDelegate {
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let url = action.request.url
 
-        if let url, let scheme = url.scheme?.lowercased(), !Self.webSchemes.contains(scheme) {
-            // mailto:, zoommtg: and friends. Only for a click in the page itself, never from an
+        switch PagePolicy.destination(of: url, isWholePage: action.targetFrame?.isMainFrame ?? true) {
+        case .web: break
+        case .blocked: return (.cancel, preferences)
+        case .otherApp:
+            // mailto:, zoommtg: and friends. Only for a link in the page itself, never from an
             // embedded frame, so an ad can't launch apps.
-            if action.navigationType == .linkActivated, action.sourceFrame.isMainFrame {
-                await offerToOpenInOtherApp(url, from: webView)
+            if let url, action.navigationType == .linkActivated, action.sourceFrame.isMainFrame {
+                await offerToOpenInOtherApp(url, for: action.sourceFrame, in: webView)
             }
+            return (.cancel, preferences)
+        }
+        if action.shouldPerformDownload {
+            showDownloadError(name: url?.lastPathComponent)
             return (.cancel, preferences)
         }
 
@@ -44,18 +52,21 @@ extension TabDelegate: WKNavigationDelegate {
     func webView(
         _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse
     ) async -> WKNavigationResponsePolicy {
-        if response.canShowMIMEType { return .allow }
-        if response.isForMainFrame {
-            tab?.installRules(for: webView.url)
-            tab?.loadError = .init(
-                title: "Frame can’t download files yet",
-                message: "“\(response.response.suggestedFilename ?? "This file")” can’t be shown in a page.",
-                url: nil)
-        }
+        if response.canShowMIMEType, !PagePolicy.isAttachment(response.response) { return .allow }
+        if response.isForMainFrame { showDownloadError(name: response.response.suggestedFilename) }
         return .cancel
     }
 
+    private func showDownloadError(name: String?) {
+        tab?.navigationDidFail()
+        tab?.loadError = .init(
+            title: "Frame can’t download files yet",
+            message: "“\(name.flatMap { $0.isEmpty ? nil : $0 } ?? "This file")” is meant to be saved, not shown.",
+            url: nil)
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        tab?.navigationDidStart(navigation)
         tab?.loadError = nil
     }
 
@@ -68,7 +79,7 @@ extension TabDelegate: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-        tab?.installRules(for: webView.url) // the previous page stays
+        tab?.navigationDidFail()
         show(error)
     }
 
@@ -121,14 +132,16 @@ extension TabDelegate: WKNavigationDelegate {
         return .init(title: "Can’t open this page", message: error.localizedDescription, url: url)
     }
 
-    private func offerToOpenInOtherApp(_ url: URL, from webView: WKWebView) async {
+    private func offerToOpenInOtherApp(_ url: URL, for frame: WKFrameInfo, in webView: WKWebView) async {
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return }
         let alert = NSAlert()
         alert.messageText = "Open this link in \(app.deletingPathExtension().lastPathComponent)?"
-        alert.informativeText = Self.origin(of: webView.url) + " wants to open another app."
-        alert.addButton(withTitle: "Open")
+        let host = frame.securityOrigin.host
+        alert.informativeText = "\(host.isEmpty ? "This page" : host) wants to open:\n\(url.absoluteString.prefix(200))"
+        // A page can bring this up just as Return is pressed for something else.
+        alert.addButton(withTitle: "Open").keyEquivalent = ""
         alert.addButton(withTitle: "Cancel")
-        if await Self.run(alert, in: webView) == .alertFirstButtonReturn {
+        if await run(alert, for: frame, in: webView) == .alertFirstButtonReturn {
             NSWorkspace.shared.open(url)
         }
     }
@@ -156,13 +169,13 @@ extension TabDelegate: WKUIDelegate {
     func webView(
         _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
     ) async {
-        _ = await Self.run(Self.pageAlert(message, frame: frame, cancellable: false), in: webView)
+        _ = await run(Self.pageAlert(message, frame: frame, cancellable: false), for: frame, in: webView)
     }
 
     func webView(
         _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
     ) async -> Bool {
-        await Self.run(Self.pageAlert(message, frame: frame, cancellable: true), in: webView) == .alertFirstButtonReturn
+        await run(Self.pageAlert(message, frame: frame, cancellable: true), for: frame, in: webView) == .alertFirstButtonReturn
     }
 
     func webView(
@@ -174,7 +187,7 @@ extension TabDelegate: WKUIDelegate {
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        return await Self.run(alert, in: webView) == .alertFirstButtonReturn ? field.stringValue : nil
+        return await run(alert, for: frame, in: webView) == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
     func webView(
@@ -210,13 +223,17 @@ extension TabDelegate: WKUIDelegate {
         return alert
     }
 
-    private static func origin(of url: URL?) -> String {
-        url?.asciiHost ?? "This page"
-    }
-
     /// As a sheet when the page is on screen, so it can't block other windows.
-    private static func run(_ alert: NSAlert, in webView: WKWebView) async -> NSApplication.ModalResponse {
+    private func run(_ alert: NSAlert, for frame: WKFrameInfo, in webView: WKWebView) async -> NSApplication.ModalResponse {
         guard let window = webView.window else { return .abort }
-        return await alert.beginSheetModal(for: window)
+        let (allowed, offersSilence) = dialogs.request(from: frame.securityOrigin.host)
+        guard allowed else { return .abort }
+        if offersSilence {
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = "Don’t let this page show more dialogs"
+        }
+        let response = await alert.beginSheetModal(for: window)
+        if alert.suppressionButton?.state == .on { dialogs.silence() }
+        return response
     }
 }

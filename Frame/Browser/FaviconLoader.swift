@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 import WebKit
 
 /// Finds and downloads a page's icon.
@@ -91,21 +92,31 @@ nonisolated enum FaviconLoader {
         return decode(data)
     }
 
+    /// Only the formats icons come in. ImageIO knows dozens more, all decoded in Frame's own process.
+    private static let formats = [UTType.png, .ico, .jpeg, .gif, .webP, .bmp].map(\.identifier)
+    /// A small file can unpack into an enormous picture.
+    private static let maximumSide = 2048
+
     static func decode(_ data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let count = CGImageSourceGetCount(source)
+        var options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        if #available(macOS 27, *) { options[kCGImageSourceAllowableTypes] = formats }
+        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary),
+              let type = CGImageSourceGetType(source) as String?, formats.contains(type) else { return nil }
+        let count = min(CGImageSourceGetCount(source), 32)
         guard count > 0 else { return nil }
         // .ico files hold several sizes; take the widest.
-        let index = (0..<count).max { width(source, $0) < width(source, $1) } ?? 0
+        let index = (0..<count).max { size(source, $0).width < size(source, $1).width } ?? 0
+        let (width, height) = size(source, index)
+        guard (1...maximumSide).contains(width), (1...maximumSide).contains(height) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, index, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: 64,
         ] as CFDictionary)
     }
 
-    private static func width(_ source: CGImageSource, _ index: Int) -> Int {
+    private static func size(_ source: CGImageSource, _ index: Int) -> (width: Int, height: Int) {
         let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-        return properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        return (properties?[kCGImagePropertyPixelWidth] as? Int ?? 0, properties?[kCGImagePropertyPixelHeight] as? Int ?? 0)
     }
 
     /// Applies the same address rules to redirects.

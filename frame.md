@@ -137,6 +137,13 @@ Frame.app
 ## 5. Security & Privacy Principles
 
 - No telemetry, no analytics, no account
+- The address shown is that of the page on screen, not what WebKit reports while something else loads: otherwise a page can appear under any site's name. What the user typed shows at once, without a lock (`PagePolicy`)
+- Files a server marks as attachments are never shown as pages
+- Dialogs can be silenced after the first; other apps open only after asking, and not on Return
+- Icons are the one kind of web content decoded in Frame's own process: few formats, limited size
+- Nothing about open windows is saved by macOS (page titles, window pictures)
+- Release builds have no debugging entitlement
+- Still missing: clearing browsing data, private tabs, downloads; a signing certificate (an ad-hoc build asks for the keychain again after each rebuild)
 - Keep the app's own permissions (entitlements) minimal; consider App Sandbox
 - Sign and notarize every build
 - If self-updating: use Sparkle, keep signing keys offline/secure

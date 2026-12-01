@@ -20,6 +20,7 @@ final class BrowserTab: Identifiable {
     @ObservationIgnored weak var browser: BrowserModel?
 
     private(set) var title = ""
+    /// The address of what is on screen, or of what the user asked for while that loads.
     private(set) var url: URL?
     private(set) var isLoading = false
     private(set) var progress = 0.0
@@ -28,6 +29,12 @@ final class BrowserTab: Identifiable {
     private(set) var hasOnlySecureContent = false
     private(set) var favicon: CGImage?
     var loadError: LoadError?
+
+    /// What the user asked for in the address bar, until it arrives or something else is loaded.
+    private var requested: (url: URL, navigation: WKNavigation?)?
+    @ObservationIgnored private var committedURL: URL?
+    /// Opened by a page, which can write into it before anything is loaded.
+    @ObservationIgnored private let isPopup: Bool
 
     @ObservationIgnored private var installedRules: ContentBlocker.Installation?
     @ObservationIgnored private let delegate = TabDelegate()
@@ -43,6 +50,7 @@ final class BrowserTab: Identifiable {
         let webView = FrameWebView(frame: .zero, configuration: configuration)
         self.webView = webView
         self.opener = opener
+        isPopup = opener != nil
         browser = opener?.browser
 
         webView.allowsBackForwardNavigationGestures = true
@@ -65,9 +73,9 @@ final class BrowserTab: Identifiable {
 
     enum Security { case none, secure, mixed, insecure }
 
-    /// `.none` while an error is showing: the page underneath isn't the address on display.
+    /// `.none` while the address on display isn't that of the page on screen.
     var security: Security {
-        guard loadError == nil, let url else { return .none }
+        guard loadError == nil, requested == nil, let url else { return .none }
         switch url.scheme?.lowercased() {
         case "https": return hasOnlySecureContent ? .secure : .mixed
         case "http": return .insecure // shouldn't be possible, but never show a page like this as safe
@@ -109,7 +117,14 @@ final class BrowserTab: Identifiable {
 
     func open(_ action: AddressAction) {
         loadError = nil
-        webView?.load(URLRequest(url: action.url))
+        load(action.url)
+    }
+
+    private func load(_ url: URL) {
+        guard let webView else { return }
+        delegate.userNavigated()
+        requested = (url, webView.load(URLRequest(url: url)))
+        updateURL()
     }
 
     func goBack() {
@@ -125,13 +140,17 @@ final class BrowserTab: Identifiable {
     func reload() {
         if let error = loadError {
             loadError = nil
-            if let url = error.url { webView?.load(URLRequest(url: url)) } else { webView?.reload() }
+            if let url = error.url { load(url) } else { webView?.reload() }
         } else {
+            delegate.userNavigated()
             webView?.reload()
         }
     }
 
-    func stop() { webView?.stopLoading() }
+    func stop() {
+        webView?.stopLoading()
+        endRequest()
+    }
 
     /// Ends the page for good. Removing a tab from the list isn't enough: a web view keeps running
     /// its page, sound included, for as long as anything still refers to it.
@@ -154,8 +173,31 @@ final class BrowserTab: Identifiable {
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 
+    /// The page itself moved on while the user's address was loading.
+    func navigationDidStart(_ navigation: WKNavigation?) {
+        if let requested, requested.navigation !== navigation { endRequest() }
+    }
+
+    func navigationDidFail() {
+        endRequest()
+        installRules(for: committedURL) // the previous page stays
+    }
+
+    private func endRequest() {
+        requested = nil
+        updateURL()
+    }
+
+    private func updateURL() {
+        let shown = requested?.url ?? PagePolicy.shownURL(reported: webView?.url, committed: committedURL)
+            ?? (isPopup ? URL(string: "about:blank") : nil)
+        if shown != url { url = shown }
+    }
+
     /// Drops the icon as soon as a different site is on screen.
     func pageDidCommit() {
+        committedURL = webView?.url
+        endRequest()
         guard webView?.url?.asciiHost != faviconHost else { return }
         faviconTask?.cancel()
         favicon = nil
@@ -188,8 +230,12 @@ final class BrowserTab: Identifiable {
             })
         }
         watch(\.title) { $0.title = $1.title ?? "" }
-        watch(\.url) { $0.url = $1.url }
-        watch(\.isLoading) { $0.isLoading = $1.isLoading }
+        watch(\.url) { tab, _ in tab.updateURL() }
+        watch(\.isLoading) { tab, webView in
+            tab.isLoading = webView.isLoading
+            // Also when it was cancelled before it really began, which nothing else reports.
+            if !webView.isLoading, tab.requested != nil { tab.endRequest() }
+        }
         watch(\.estimatedProgress) { $0.progress = $1.estimatedProgress }
         watch(\.canGoBack) { $0.hasBackHistory = $1.canGoBack }
         watch(\.canGoForward) { $0.canGoForward = $1.canGoForward }

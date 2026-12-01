@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Testing
 @testable import Frame
 
@@ -42,5 +43,22 @@ struct FaviconLoaderTests {
     @Test func rejectsDataThatIsNotAnImage() {
         #expect(FaviconLoader.decode(Data("<html></html>".utf8)) == nil)
         #expect(FaviconLoader.decode(Data()) == nil)
+    }
+
+    @Test func decodesIconsButNotOtherPictures() throws {
+        #expect(FaviconLoader.decode(try picture(side: 32, type: "public.png")) != nil)
+        #expect(FaviconLoader.decode(try picture(side: 32, type: "public.tiff")) == nil)
+        #expect(FaviconLoader.decode(try picture(side: 3000, type: "public.png")) == nil)
+    }
+
+    private func picture(side: Int, type: String) throws -> Data {
+        let context = try #require(CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, type as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 }

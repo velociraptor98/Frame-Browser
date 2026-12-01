@@ -31,12 +31,18 @@ nonisolated enum FilterListUpdater {
     }
 
     private static func download(_ list: FilterList) async -> String? {
-        guard let (file, response) = try? await session.download(from: list.source, delegate: SameHost(list.source)) else { return nil }
-        defer { try? FileManager.default.removeItem(at: file) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < maximumBytes,
-              let text = try? String(contentsOf: file, encoding: .utf8), FilterList.isPlausible(text)
+        guard let (bytes, response) = try? await session.bytes(from: list.source, delegate: SameHost(list.source)),
+              (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength < Int64(maximumBytes)
         else { return nil }
+        var data = Data()
+        data.reserveCapacity(4 * 1024 * 1024)
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count >= maximumBytes { return nil } // rather than filling the disk
+            }
+        } catch { return nil }
+        guard let text = String(data: data, encoding: .utf8), FilterList.isPlausible(text) else { return nil }
         return text
     }
 

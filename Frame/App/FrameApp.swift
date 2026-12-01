@@ -17,6 +17,7 @@ struct FrameApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 800)
+        .restorationBehavior(.disabled) // macOS would keep page titles and a picture of the window
         .commands { BrowserCommands() }
 
         Settings { SettingsView() }

@@ -42,6 +42,7 @@ struct WindowChrome: NSViewRepresentable {
         /// Where macOS wants each button, and where Frame last put it.
         private var homes: [ObjectIdentifier: CGPoint] = [:]
         private var placed: [ObjectIdentifier: CGPoint] = [:]
+        private var observed: Set<ObjectIdentifier> = []
 
         private var buttons: [NSButton] {
             [.closeButton, .miniaturizeButton, .zoomButton].compactMap { window?.standardWindowButton($0) }
@@ -50,6 +51,10 @@ struct WindowChrome: NSViewRepresentable {
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
             NotificationCenter.default.removeObserver(self)
+            observed = []
+            homes = [:]
+            placed = [:]
+            arrival?.cancel()
         }
 
         override func viewDidMoveToWindow() {
@@ -101,7 +106,7 @@ struct WindowChrome: NSViewRepresentable {
         @objc private func placeButtons() {
             guard !isFullScreen else { return }
             let buttons = buttons
-            for button in buttons where !button.postsFrameChangedNotifications || placed[ObjectIdentifier(button)] == nil {
+            for button in buttons where observed.insert(ObjectIdentifier(button)).inserted {
                 button.postsFrameChangedNotifications = true
                 NotificationCenter.default.addObserver(
                     self, selector: #selector(buttonMoved), name: NSView.frameDidChangeNotification, object: button)
