@@ -17,10 +17,10 @@ final class BrowserTab: Identifiable {
     /// `nil` once the tab is shut down, so a closed tab that SwiftUI still caches (its lists keep
     /// removed rows around) holds on to nothing expensive.
     @ObservationIgnored private(set) var webView: WKWebView?
-    /// What goes on screen: the web view, and Web Inspector when it is attached beside it. WebKit
-    /// puts the inspector in the web view's superview, so the two move between windows and splits
-    /// together only if that superview belongs to the tab.
-    @ObservationIgnored private(set) var pageView: NSView?
+    /// What goes on screen: the web view, the find bar, and Web Inspector when it is attached beside
+    /// it. WebKit puts the inspector in the web view's superview, so the two move between windows
+    /// and splits together only if that superview belongs to the tab.
+    @ObservationIgnored private(set) var pageView: PageView?
     /// The tab whose page opened this one, if any.
     @ObservationIgnored weak var opener: BrowserTab?
     @ObservationIgnored weak var browser: BrowserModel?
@@ -49,6 +49,8 @@ final class BrowserTab: Identifiable {
     @ObservationIgnored private var faviconTask: Task<Void, Never>?
     @ObservationIgnored private var faviconHost: String?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    /// Made the first time the page is searched.
+    @ObservationIgnored private var finder: NSTextFinder?
 
     /// - Parameter configuration: pass the one WebKit supplies when a page opens a window.
     init(context: BrowsingContext, configuration: WKWebViewConfiguration? = nil, opener: BrowserTab? = nil) {
@@ -59,8 +61,7 @@ final class BrowserTab: Identifiable {
         configuration.preferences.enableDeveloperExtras()
         let webView = FrameWebView(frame: .zero, configuration: configuration)
         webView.autoresizingMask = [.width, .height]
-        let pageView = NSView()
-        pageView.addSubview(webView)
+        let pageView = PageView(webView: webView)
         self.webView = webView
         self.pageView = pageView
         self.opener = opener
@@ -160,6 +161,8 @@ final class BrowserTab: Identifiable {
 
     private func load(_ url: URL) {
         guard let webView else { return }
+        // Before it is shown, so the address field never has the tracking parameters.
+        let url = isBlockingOff(for: url) ? url : LinkCleaner.cleaned(url) ?? url
         delegate.userNavigated()
         requested = (url, webView.load(URLRequest(url: url)))
         updateURL()
@@ -191,6 +194,22 @@ final class BrowserTab: Identifiable {
         installRules(for: committedURL) // WebKit reports nothing for a load that hadn't really begun
     }
 
+    /// Find in page, with AppKit's find bar, which WebKit searches for: every match is highlighted
+    /// and counted.
+    func find(_ action: NSTextFinder.Action) {
+        guard let webView, let pageView, !isEmpty, loadError == nil else { NSSound.beep(); return }
+        let finder = finder ?? {
+            let finder = NSTextFinder()
+            finder.client = webView
+            finder.findBarContainer = pageView
+            finder.isIncrementalSearchingEnabled = true
+            finder.incrementalSearchingShouldDimContentView = true
+            self.finder = finder
+            return finder
+        }()
+        if finder.validateAction(action) { finder.performAction(action) } else { NSSound.beep() }
+    }
+
     /// Ends the page for good. Removing a tab from the list isn't enough: a web view keeps running
     /// its page, sound included, for as long as anything still refers to it.
     func shutDown() {
@@ -199,6 +218,9 @@ final class BrowserTab: Identifiable {
         pageView?.removeFromSuperview()
         pageView = nil
         faviconTask?.cancel()
+        finder?.findBarContainer = nil
+        finder?.client = nil
+        finder = nil
         observations.forEach { $0.invalidate() }
         observations = []
         HidingScript.remove(from: webView.configuration.userContentController)
@@ -247,6 +269,7 @@ final class BrowserTab: Identifiable {
     /// Drops the icon as soon as a different site is on screen.
     func pageDidCommit() {
         committedURL = webView?.url
+        finder?.noteClientStringWillChange() // the matches were the previous page's
         installRules(for: committedURL)
         endRequest()
         guard webView?.url?.asciiHost != faviconHost else { return }

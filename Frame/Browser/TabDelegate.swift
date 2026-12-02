@@ -7,6 +7,8 @@ final class TabDelegate: NSObject {
     /// The page being loaded, as of its latest redirect. Errors only name the first address.
     private var requestedURL: URL?
     private var dialogs = DialogLimiter()
+    /// The address last loaded without its tracking parameters.
+    private var cleanedURL: URL?
 
     /// The user asked for a page, so it gets to show dialogs again.
     func userNavigated() { dialogs = DialogLimiter() }
@@ -37,6 +39,13 @@ extension TabDelegate: WKNavigationDelegate {
             showDownloadError(name: url?.lastPathComponent)
             return (.cancel, preferences)
         }
+        if let clean = cleanedAddress(for: action, in: webView) {
+            var request = action.request
+            request.url = clean
+            cleanedURL = clean
+            webView.load(request)
+            return (.cancel, preferences)
+        }
 
         preferences.preferredHTTPSNavigationPolicy = .errorOnFailure
         // Nothing loads before the rules that filter it are in place.
@@ -55,6 +64,30 @@ extension TabDelegate: WKNavigationDelegate {
             tab.installRulesForNavigation(to: url)
         }
         return (.allow, preferences)
+    }
+
+    /// The address to load instead, when a page is about to load another with tracking parameters,
+    /// by a link or a redirect. WebKit has no way to change a navigation, so it is replaced.
+    ///
+    /// Not a page with blocking turned off, in case that was what broke it; not one the history
+    /// already holds, or a move within the page on screen; and not a form's data, which a new
+    /// load wouldn't send. A site that puts the parameters back itself, by a redirect or a script,
+    /// gets to keep them, rather than going round for ever.
+    private func cleanedAddress(for action: WKNavigationAction, in webView: WKWebView) -> URL? {
+        guard let url = action.request.url, action.targetFrame?.isMainFrame == true,
+              action.request.httpMethod?.uppercased() ?? "GET" == "GET",
+              ![.backForward, .reload].contains(action.navigationType),
+              tab?.isBlockingOff(for: url) == false,
+              let clean = LinkCleaner.cleaned(url) else { return nil }
+        if clean == cleanedURL, action.navigationType != .linkActivated { cleanedURL = nil; return nil }
+        if let page = webView.url, Self.withoutFragment(page) == Self.withoutFragment(url) { return nil }
+        return clean
+    }
+
+    private static func withoutFragment(_ url: URL) -> URL? {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        parts?.fragment = nil
+        return parts?.url
     }
 
     func webView(

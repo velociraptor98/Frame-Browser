@@ -31,6 +31,21 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("w", modifiers: [.command, .shift])
         }
 
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            // The page sees these keys first, as in Safari, so web apps can have their own Find.
+            Menu("Find") {
+                Button("Find…") { tab?.find(.showFindInterface) }
+                    .keyboardShortcut("f")
+                Button("Find Next") { tab?.find(.nextMatch) }
+                    .keyboardShortcut("g")
+                Button("Find Previous") { tab?.find(.previousMatch) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                Button("Use Selection for Find") { tab?.find(.setSearchString) }
+                    .keyboardShortcut("e")
+            }
+        }
+
         CommandGroup(before: .toolbar) {
             Button("Reload Page") { tab?.reload() }
                 .keyboardShortcut("r")
