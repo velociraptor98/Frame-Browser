@@ -17,6 +17,10 @@ final class BrowserTab: Identifiable {
     /// `nil` once the tab is shut down, so a closed tab that SwiftUI still caches (its lists keep
     /// removed rows around) holds on to nothing expensive.
     @ObservationIgnored private(set) var webView: WKWebView?
+    /// What goes on screen: the web view, and Web Inspector when it is attached beside it. WebKit
+    /// puts the inspector in the web view's superview, so the two move between windows and splits
+    /// together only if that superview belongs to the tab.
+    @ObservationIgnored private(set) var pageView: NSView?
     /// The tab whose page opened this one, if any.
     @ObservationIgnored weak var opener: BrowserTab?
     @ObservationIgnored weak var browser: BrowserModel?
@@ -52,17 +56,21 @@ final class BrowserTab: Identifiable {
         self.context = context
         // A page-opened tab would otherwise share its opener's, and so its blocking.
         configuration.userContentController = WKUserContentController()
+        configuration.preferences.enableDeveloperExtras()
         let webView = FrameWebView(frame: .zero, configuration: configuration)
+        webView.autoresizingMask = [.width, .height]
+        let pageView = NSView()
+        pageView.addSubview(webView)
         self.webView = webView
+        self.pageView = pageView
         self.opener = opener
         isPopup = opener != nil
         browser = opener?.browser
 
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
-        #if DEBUG
+        // Lets Safari's Develop menu attach to the page, in all builds.
         webView.isInspectable = true
-        #endif
 
         delegate.tab = self
         webView.owner = self
@@ -188,6 +196,8 @@ final class BrowserTab: Identifiable {
     func shutDown() {
         guard let webView else { return }
         self.webView = nil
+        pageView?.removeFromSuperview()
+        pageView = nil
         faviconTask?.cancel()
         observations.forEach { $0.invalidate() }
         observations = []
@@ -283,5 +293,16 @@ final class BrowserTab: Identifiable {
         watch(\.canGoBack) { $0.hasBackHistory = $1.canGoBack }
         watch(\.canGoForward) { $0.canGoForward = $1.canGoForward }
         watch(\.hasOnlySecureContent) { $0.hasOnlySecureContent = $1.hasOnlySecureContent }
+    }
+}
+
+extension WKPreferences {
+    /// Puts WebKit's Inspect Element in the page's right-click menu, which opens Web Inspector.
+    ///
+    /// `isInspectable` alone does not add it. There is no public setting, so this uses WebKit's
+    /// private one, and does nothing if a later macOS no longer has it.
+    func enableDeveloperExtras() {
+        guard responds(to: NSSelectorFromString("_setDeveloperExtrasEnabled:")) else { return }
+        setValue(true, forKey: "developerExtrasEnabled")
     }
 }

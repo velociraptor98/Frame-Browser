@@ -11,7 +11,7 @@ struct WebView: NSViewRepresentable {
 
     func updateNSView(_ container: WebContainerView, context: Context) {
         container.onPointerMove = onPointerMove
-        if let webView = tab.webView { container.show(webView) }
+        if let pageView = tab.pageView { container.show(pageView) }
     }
 }
 
@@ -19,10 +19,11 @@ struct WebView: NSViewRepresentable {
 /// top of the page stays clickable.
 final class WebContainerView: NSView {
     var onPointerMove: ((CGFloat?) -> Void)?
-    private weak var current: WKWebView?
+    private weak var current: NSView?
 
-    func show(_ webView: WKWebView) {
-        guard webView !== current || webView.superview !== self else { return }
+    /// - Parameter pageView: a tab's ``BrowserTab/pageView``.
+    func show(_ pageView: NSView) {
+        guard pageView !== current || pageView.superview !== self else { return }
         if current != nil, !Motion.isReduced {
             let fade = CATransition()
             fade.type = .fade
@@ -30,10 +31,22 @@ final class WebContainerView: NSView {
             layer?.add(fade, forKey: "switch")
         }
         current?.removeFromSuperview()
-        webView.frame = bounds
-        webView.autoresizingMask = [.width, .height]
-        addSubview(webView)
-        current = webView
+        pageView.autoresizingMask = []
+        addSubview(pageView)
+        current = pageView
+        fitPage()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        fitPage()
+    }
+
+    /// Never down to nothing, as a new container starts: resizing back from zero would undo how
+    /// WebKit shared the page with an attached inspector.
+    private func fitPage() {
+        guard !bounds.isEmpty else { return }
+        current?.frame = bounds
     }
 
     override init(frame: NSRect) {
