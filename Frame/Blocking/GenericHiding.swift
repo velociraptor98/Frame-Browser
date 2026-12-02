@@ -110,8 +110,11 @@ nonisolated struct GenericHiding: Codable, Equatable, Sendable {
             set.add(value);
             return true;
         }
+        // As `isName`: the filter knows nothing else, and anything else may not be a selector at all
+        // ("md:flex"), which would stop a whole batch, or a broader one than it seems ("x,body").
+        const selector = /^[.#][A-Za-z_][A-Za-z0-9_-]*$/;
         function check(name) {
-            if (!hidden.has(name) && !refused.has(name) && mayHide(name)) found.push(name);
+            if (!hidden.has(name) && !refused.has(name) && selector.test(name) && mayHide(name)) found.push(name);
         }
         function look(element) {
             const id = element.id, value = element.getAttribute("class");

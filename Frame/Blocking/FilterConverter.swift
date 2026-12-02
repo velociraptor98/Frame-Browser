@@ -7,7 +7,7 @@ import Foundation
 /// expressions. A dropped rule never turns into a broader one.
 nonisolated struct FilterConverter {
     /// Part of the cache key. Raise it whenever the output changes.
-    static let version = 4
+    static let version = 5
     /// WebKit accepts 150,000 rules per list.
     static let maximumRules = 140_000
 

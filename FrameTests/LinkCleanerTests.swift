@@ -65,6 +65,20 @@ struct LinkCleaningTests {
         tab.shutDown()
     }
 
+    /// Started again from the tab a link opened, as no page of the user's own.
+    @Test func aNewTabIsCleaned() async throws {
+        let browser = BrowserModel.makePrivate()
+        let tab = browser.selectedTab
+        await ContentBlocker.shared.prepare()
+        tab.webView?.loadSimulatedRequest(
+            URLRequest(url: URL(string: "https://site.example/")!), responseHTML: "<!doctype html><title>site</title>")
+        for _ in 0..<100 where tab.title != "site" { try await Task.sleep(for: .milliseconds(20)) }
+        _ = try await tab.webView?.evaluateJavaScript("open('https://192.0.2.1/a?gclid=x&id=7'); 1")
+        let opened = try #require(browser.tabs.first { $0 !== tab })
+        #expect(try await destination(of: opened, otherThan: nil)?.absoluteString == "https://192.0.2.1/a?id=7")
+        browser.windowWillClose()
+    }
+
     @Test func notWhereBlockingIsOff() async throws {
         let context = BrowsingContext.makePrivate()
         context.exceptions.set(true, for: URL(string: "https://192.0.2.1/")!)

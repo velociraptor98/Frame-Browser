@@ -36,7 +36,7 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 - [x] Clear browsing data by time range, or one site's data at a time
 - [x] Pop-ups only from a click; a page's run of dialogs can be stopped
 - [x] Links that open another app ask first
-- [x] A page that starts more than one download by itself asks first; downloaded files are checked by Gatekeeper before they open
+- [x] Only what the user clicks or opens downloads; a page asks for each file it starts itself, and frames can't download. Downloaded files are checked by Gatekeeper before they open
 - [x] Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) taken out of links
 
 **Not yet**

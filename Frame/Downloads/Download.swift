@@ -254,9 +254,10 @@ final class DownloadList {
 
     static var activeCount: Int { all.allObjects.map(\.active.count).reduce(0, +) }
 
-    /// For quitting: removes what hasn't finished, whose files are of no use.
+    /// For quitting: removes what hasn't finished, stopped downloads included. Their files are of no
+    /// use once the list that could carry them on is gone.
     static func stopEverything() {
-        for list in all.allObjects { for item in list.active { item.discard() } }
+        for list in all.allObjects { for item in list.items { item.discard() } }
     }
 
     @discardableResult
@@ -277,9 +278,10 @@ final class DownloadList {
         for item in items where item.state != .downloading { remove(item) }
     }
 
-    /// Stops what is downloading, for a private window that closes.
+    /// Stops what is downloading and empties the list, for a private window that closes. Finished
+    /// files stay; unfinished ones go.
     func stopAll() {
-        for item in active { item.discard() }
+        for item in items { item.discard() }
         items = []
     }
 

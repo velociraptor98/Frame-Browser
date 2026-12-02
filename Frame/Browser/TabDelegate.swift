@@ -12,12 +12,18 @@ final class TabDelegate: NSObject {
     private var downloads = DownloadLimiter()
     /// Whether the user is being asked about a download, so that a page can't line up more.
     private var isAskingToDownload = false
+    /// Whether the page about to load, and the one loading, are what the user asked for. Only that
+    /// may turn out to be a file and be saved without asking: the decision goes with the one
+    /// navigation, never to a later one.
+    private var nextIsUsers = false
+    private var loadingIsUsers = false
+    /// The clean address of a link the user clicked, which the page is asked to load in its place.
+    private var reissuedForUser: URL?
 
-    /// The user asked for a page, so it gets to show dialogs again, and may download what it is.
+    /// The user asked for a page, so it gets to show dialogs and ask about downloads again.
     func userNavigated() {
         dialogs = DialogLimiter()
         downloads = DownloadLimiter()
-        downloads.userActed()
     }
 }
 
@@ -30,8 +36,8 @@ extension TabDelegate: WKNavigationDelegate {
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let url = action.request.url
-        // A click of the user's: a script's comes without a mouse button.
-        if action.navigationType == .linkActivated, action.buttonNumber != 0 { downloads.userActed() }
+        let source = action.sourceFrame as WKFrameInfo? // WebKit gives none for Frame's own loads
+        let isUsers = isUsers(action, from: source)
 
         // A file to save is no page, so `data:` is fine for one: that is how pages save what they make.
         let isWholePage = (action.targetFrame?.isMainFrame ?? true) && !action.shouldPerformDownload
@@ -46,11 +52,9 @@ extension TabDelegate: WKNavigationDelegate {
             }
             return (.cancel, preferences)
         }
-        if let clean = cleanedAddress(for: action, in: webView) {
-            var request = action.request
-            request.url = clean
+        if let clean = cleanedAddress(for: action, in: webView), await reissue(action, at: clean, in: webView) {
             cleanedURL = clean
-            webView.load(request)
+            reissuedForUser = isUsers ? clean : nil
             return (.cancel, preferences)
         }
 
@@ -63,7 +67,10 @@ extension TabDelegate: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         if action.shouldPerformDownload {
-            return (await mayDownload(url?.lastPathComponent, in: webView) ? .download : .cancel, preferences)
+            // Never from a frame, which may well be an ad's, even when clicked.
+            guard source?.isMainFrame ?? true, action.targetFrame?.isMainFrame ?? true else { return (.cancel, preferences) }
+            let allowed = isUsers ? true : await askToDownload(url?.lastPathComponent, in: webView)
+            return (allowed ? .download : .cancel, preferences)
         }
         if isMainFrame {
             requestedURL = url
@@ -72,8 +79,21 @@ extension TabDelegate: WKNavigationDelegate {
                 return (.cancel, preferences)
             }
             tab.installRulesForNavigation(to: url)
+            nextIsUsers = isUsers
         }
         return (.allow, preferences)
+    }
+
+    /// Whether the user asked for it: Frame loaded it (an address, Reload), or the user clicked a
+    /// link in the page itself. Not a frame's link, nor a script's click, which comes without a
+    /// mouse button, nor anything the page does later by itself.
+    private func isUsers(_ action: WKNavigationAction, from source: WKFrameInfo?) -> Bool {
+        guard let source else { return true }
+        if let reissued = reissuedForUser, action.request.url == reissued {
+            reissuedForUser = nil
+            return true
+        }
+        return source.isMainFrame && action.navigationType == .linkActivated && action.buttonNumber != 0
     }
 
     /// The address to load instead, when a page is about to load another with tracking parameters,
@@ -95,6 +115,35 @@ extension TabDelegate: WKNavigationDelegate {
         return clean
     }
 
+    private static let linkWorld = WKContentWorld.world(name: "FrameLinks")
+
+    /// Starts the navigation again at the clean address, from where it came from.
+    ///
+    /// Not with `load`, unless Frame started it: WebKit takes that for an address the user typed,
+    /// which a site trusts as its own request and sends its strictest cookies with (SameSite=Strict).
+    /// Any page could then make a site act as if the user had asked it to. Started by the page,
+    /// it goes as the original would have.
+    /// - Returns: whether it was; if not, the original goes ahead as it is.
+    private func reissue(_ action: WKNavigationAction, at url: URL, in webView: WKWebView) async -> Bool {
+        // WebKit gives no frame for a load Frame started, though Swift doesn't know it may not.
+        guard let source = action.sourceFrame as WKFrameInfo? else {
+            var request = action.request
+            request.url = url
+            webView.load(request)
+            return true
+        }
+        // A tab a link opened has a blank page, which is no more trusted than the one that opened
+        // it. A frame that sends the whole page elsewhere is, as the page would be the one asking.
+        guard source.isMainFrame || source.webView !== webView else { return false }
+        do {
+            _ = try await webView.callAsyncJavaScript(
+                "location.assign(url)", arguments: ["url": url.absoluteString], in: nil, contentWorld: Self.linkWorld)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private static func withoutFragment(_ url: URL) -> URL? {
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
         parts?.fragment = nil
@@ -110,7 +159,8 @@ extension TabDelegate: WKNavigationDelegate {
         }
         // A file in a frame isn't downloaded: an ad could start one.
         guard response.isForMainFrame else { return .cancel }
-        return await mayDownload(response.response.suggestedFilename, in: webView) ? .download : .cancel
+        if loadingIsUsers { return .download }
+        return await askToDownload(response.response.suggestedFilename, in: webView) ? .download : .cancel
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -121,23 +171,24 @@ extension TabDelegate: WKNavigationDelegate {
         tab?.didStartDownload(download)
     }
 
-    /// Asks first if the page has already downloaded something on its own.
-    private func mayDownload(_ name: String?, in webView: WKWebView) async -> Bool {
+    /// A file the user didn't click for, asked about on its own: allowing it allows nothing else.
+    /// Not in a tab out of sight, nor once the user has said no to the page.
+    private func askToDownload(_ name: String?, in webView: WKWebView) async -> Bool {
         // The page on screen, not what is loading: that may be the file.
         let host = webView.backForwardList.currentItem?.url.host() ?? ""
-        if downloads.request(from: host) { return true }
-        guard let window = webView.window, !isAskingToDownload else { return false }
+        guard downloads.mayAsk(from: host), let window = webView.window, !isAskingToDownload else { return false }
         isAskingToDownload = true
         defer { isAskingToDownload = false }
         let alert = NSAlert()
-        alert.messageText = host.isEmpty ? "Allow this page to download files?" : "Allow \(host) to download files?"
-        alert.informativeText = "It has started a download by itself already, and now wants to save “\(DownloadFile.safeName(name))”."
+        let file = "“\(DownloadFile.safeName(name))”"
+        alert.messageText = host.isEmpty ? "Download \(file)?" : "Download \(file) from \(host)?"
+        alert.informativeText = "The page started this download itself. Download it only if you expected this file."
         // A page can bring this up just as Return is pressed for something else.
-        alert.addButton(withTitle: "Allow").keyEquivalent = ""
-        alert.addButton(withTitle: "Don’t Allow")
-        guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return false }
-        downloads.allow()
-        return true
+        alert.addButton(withTitle: "Download").keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel")
+        if await alert.beginSheetModal(for: window) == .alertFirstButtonReturn { return true }
+        downloads.refuse(host)
+        return false
     }
 
     private func showProtectionError(_ url: URL?, canContinue: Bool) {
@@ -153,11 +204,19 @@ extension TabDelegate: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loadingIsUsers = nextIsUsers
+        nextIsUsers = false
         tab?.navigationDidStart(navigation)
         tab?.loadError = nil
     }
 
+    /// Decided on before WebKit reports it, as a link to somewhere else that the user didn't ask for.
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        nextIsUsers = false
+    }
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        loadingIsUsers = false
         tab?.pageDidCommit()
     }
 
@@ -166,6 +225,7 @@ extension TabDelegate: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        loadingIsUsers = false
         tab?.navigationDidFail(navigation)
         show(error)
     }
@@ -220,7 +280,9 @@ extension TabDelegate: WKNavigationDelegate {
     }
 
     private func offerToOpenInOtherApp(_ url: URL, for frame: WKFrameInfo, in webView: WKWebView) async {
-        guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return }
+        // Finder would connect to whatever server the link names, and may send it the Mac's sign-in.
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: url),
+              Bundle(url: app)?.bundleIdentifier != "com.apple.finder" else { return }
         let alert = NSAlert()
         alert.messageText = "Open this link in \(app.deletingPathExtension().lastPathComponent)?"
         let host = frame.securityOrigin.host

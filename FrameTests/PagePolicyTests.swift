@@ -7,6 +7,7 @@ struct PagePolicyTests {
         ("https://a.com", true, PagePolicy.Destination.web), ("http://a.com", true, .web), ("about:blank", true, .web),
         ("blob:https://a.com/1", true, .web), ("data:text/html,x", true, .blocked), ("data:text/html,x", false, .web),
         ("file:///etc/hosts", true, .blocked), ("FILE:///etc/hosts", false, .blocked),
+        ("smb://server/share", false, .blocked), ("AFP://server", true, .blocked), ("ftp://host/f", true, .blocked),
         ("mailto:a@b.c", true, .otherApp), ("zoommtg://x", true, .otherApp), ("ssh://host", true, .otherApp),
     ])
     func destinations(address: String, isWholePage: Bool, expected: PagePolicy.Destination) {

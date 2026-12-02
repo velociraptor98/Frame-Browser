@@ -65,33 +65,14 @@ nonisolated enum DownloadFile {
     }
 }
 
-/// Keeps a page from filling the Downloads folder on its own.
+/// Keeps a page from asking again and again for files the user didn't click for.
 ///
-/// What the user clicks or asks for downloads at once. A site may also start one download by
-/// itself, which is how "your download will begin shortly" pages work; after that, it asks.
+/// Each one is asked about on its own; once the user says no, the page asks no more until they go
+/// elsewhere.
 nonisolated struct DownloadLimiter {
-    private var host: String?
-    private var hasUserActed = false
-    private var hasDownloaded = false
-    private var isAllowed = false
+    private var refusedHost: String?
 
-    /// The user clicked a link or opened an address, which may well be a file.
-    mutating func userActed() { hasUserActed = true }
+    func mayAsk(from host: String) -> Bool { host != refusedHost }
 
-    /// - Returns: whether to start it without asking.
-    mutating func request(from host: String) -> Bool {
-        if host != self.host {
-            let hasUserActed = hasUserActed
-            self = DownloadLimiter()
-            self.host = host
-            self.hasUserActed = hasUserActed
-        }
-        guard hasUserActed || isAllowed || !hasDownloaded else { return false }
-        hasUserActed = false
-        hasDownloaded = true
-        return true
-    }
-
-    /// The user agreed: the site may download what it likes until they go elsewhere.
-    mutating func allow() { isAllowed = true }
+    mutating func refuse(_ host: String) { refusedHost = host }
 }

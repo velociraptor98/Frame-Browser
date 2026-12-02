@@ -110,6 +110,14 @@ struct GenericHidingTests {
         #expect(result == ["none", "block"])
     }
 
+    /// A name the filter seems to know that can't be a selector doesn't stop the others, nor hide more.
+    @Test func namesThatAreNoSelectorsAreLeftAlone() async throws {
+        let webView = try await page(
+            "<p class='md:flex ad-box' id=one>1</p><p class='w-[2px]' id='x,body'>2</p><p class=late>3</p>",
+            filtering: Self.names.union([".md:flex", ".w-[2px]", "#x,body"]))
+        #expect(try await displays(["#one", ".late", "body"], in: webView) == ["none", "none", "block"])
+    }
+
     /// What the script remembers is limited, and forgetting it changes nothing on the page.
     @Test func keepsHidingOnPagesThatNeverRunOutOfNames() async throws {
         let webView = try await page(

@@ -10,10 +10,14 @@ nonisolated enum PagePolicy {
         case blocked
     }
 
+    /// File sharing, which Finder would connect to for a link, sending the server the Mac's sign-in.
+    static let fileSharing: Set<String> = ["smb", "cifs", "afp", "nfs", "ftp", "ftps", "sftp", "webdav", "webdavs", "dav", "davs"]
+
     /// Pages have no business in files, and a whole page without an address of its own (`data:`)
     /// can pass itself off as anything. WebKit refuses these as well.
     static func destination(of url: URL?, isWholePage: Bool) -> Destination {
         guard let scheme = url?.scheme?.lowercased() else { return .web }
+        if fileSharing.contains(scheme) { return .blocked }
         switch scheme {
         case "file": return .blocked
         case "data": return isWholePage ? .blocked : .web
