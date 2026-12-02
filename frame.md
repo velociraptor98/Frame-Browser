@@ -81,7 +81,7 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 - [x] Credit filter list authors (in Settings); confirm the licence terms before releasing
 
 ### Phase 3 — Daily-driver features · ~1–2 months part-time
-- [x] Tabs: create, close, duplicate, switch (⌘T, ⌘W, ⌘⇧[ ])
+- [x] Tabs: create, close, duplicate, switch (⌘T, ⌘W, ⌘⇧[ ], ⌃⇥ and ⌃⇧⇥ within the section)
 - [x] Favicons (bitmap only, HTTPS only, no cookies)
 - [x] Tabs: reorder by dragging
 - [x] Sections: four per window (⌘1–4), each with its own tabs

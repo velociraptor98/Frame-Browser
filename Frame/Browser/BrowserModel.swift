@@ -27,6 +27,8 @@ final class BrowserModel {
     private(set) var addressFocusRequest = 0
     /// Bumped to show or hide the current section's list of tabs.
     private(set) var tabListRequest = 0
+    /// Bumped when the keyboard moves to the next or previous tab, which closes any card.
+    private(set) var tabStepRequest = 0
     /// Bumped to show that the selected tab is saved.
     private(set) var savedRequest = 0
 
@@ -90,6 +92,7 @@ final class BrowserModel {
     /// Moves the selection, wrapping around.
     func selectTab(offset: Int) {
         guard let index = tabs.firstIndex(where: { $0 === selectedTab }) else { return }
+        tabStepRequest += 1
         select(tabs[(index + offset + tabs.count) % tabs.count])
     }
 

@@ -12,6 +12,7 @@ struct FrameApp: App {
         let profile = BrowsingProfile.shared // first: it may have files to erase before WebKit starts
         ContentBlocker.shared.startUpdating()
         profile.startDeletingLeftovers()
+        TabCycling.start()
     }
 
     var body: some Scene {

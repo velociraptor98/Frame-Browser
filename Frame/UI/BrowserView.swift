@@ -63,6 +63,7 @@ struct BrowserView: View {
             let section = browser.currentSection
             if hover.highlight != nil { hover.dismiss() } else { hover.show(section, highlight: SectionCard.firstHighlight(in: section)) }
         }
+        .onChange(of: browser.tabStepRequest) { hover.dismiss() }
         .onChange(of: browser.savedRequest) { hover.show(tab, for: Motion.savedTime) }
         .onChange(of: tab.isEmpty) { _, isEmpty in
             // The start page's tab has begun to load something.
