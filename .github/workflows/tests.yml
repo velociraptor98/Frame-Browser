@@ -1,0 +1,54 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request replaces a run still going.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    # GitHub's image with Xcode 27, which the project needs.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the newest Xcode 27
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)
+          sudo xcode-select --switch "$xcode"
+          xcodebuild -version
+
+      - name: Test
+        # The app and WebKit log a great deal; the whole log is kept if the run fails.
+        run: |
+          set +e
+          xcodebuild test \
+            -project Frame.xcodeproj \
+            -scheme Frame \
+            -destination 'platform=macOS' \
+            -derivedDataPath DerivedData \
+            -resultBundlePath TestResults.xcresult \
+            2>&1 | tee xcodebuild.log \
+            | grep --line-buffered -E '^/.+: (error|warning): |^xcodebuild: error|✘|Test run with|\*\* (TEST|BUILD)'
+          exit "${PIPESTATUS[0]}"
+
+      - name: Keep the results of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            TestResults.xcresult
+            xcodebuild.log
+          retention-days: 14
