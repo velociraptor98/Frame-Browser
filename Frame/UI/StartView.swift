@@ -370,12 +370,24 @@ private struct Rise: ViewModifier {
 
 // MARK: Background
 
+/// SwiftUI holds on to the last state of a view that is gone, so the stroke is taken out of it.
+@Observable
+private final class StrokeHolder {
+    var stroke: Stroke?
+
+    func load(_ name: String) async {
+        let loaded = await Stroke.load(name)
+        if !Task.isCancelled { stroke = loaded }
+    }
+}
+
 /// The section's brush stroke on paper.
 private struct StartBackground: View {
     let section: TabSection
     let hasArrived: Bool
     let layout: StartLayout
     @Environment(\.colorScheme) private var scheme
+    @State private var holder = StrokeHolder()
 
     var body: some View {
         let paper = section.paper
@@ -383,18 +395,29 @@ private struct StartBackground: View {
             paper.edge
             glow(paper)
             Image(.startGrain).resizable(resizingMode: .tile)
-            Image(paper.stroke)
-                .resizable()
-                .interpolation(.high)
+            picture
                 .frame(width: layout.stroke.width, height: layout.stroke.height)
-                .scaleEffect(hasArrived ? 1 : 1.06)
-                .opacity(hasArrived ? (scheme == .dark ? 0.42 : 0.5) : 0)
-                .animation(Motion.stroke, value: hasArrived)
+                .scaleEffect(showsStroke ? 1 : 1.06)
+                .opacity(showsStroke ? (scheme == .dark ? 0.42 : 0.5) : 0)
+                .animation(Motion.stroke, value: showsStroke)
                 .position(x: layout.stroke.midX, y: layout.stroke.midY)
         }
         .frame(width: layout.page.width, height: layout.page.height)
         .clipped()
         .accessibilityHidden(true)
+        .task { await holder.load(paper.stroke) }
+        .onDisappear { holder.stroke = nil }
+    }
+
+    private var showsStroke: Bool { hasArrived && holder.stroke != nil }
+
+    @ViewBuilder
+    private var picture: some View {
+        if let stroke = holder.stroke {
+            Image(decorative: stroke.image, scale: 2).resizable().interpolation(.high).transition(.identity)
+        } else {
+            Color.clear
+        }
     }
 
     private func glow(_ paper: TabSection.Paper) -> some View {
@@ -411,7 +434,8 @@ private struct StartBackground: View {
 
 private extension TabSection {
     struct Paper {
-        let stroke: ImageResource
+        /// Of its picture.
+        let stroke: String
         let middle: Color
         let edge: Color
     }
@@ -419,10 +443,10 @@ private extension TabSection {
     var paper: Paper { Self.papers[number - 1] }
 
     private static let papers = [
-        Paper(stroke: .strokePersonal, middle: .lightTerracotta, edge: .paperTerracotta),
-        Paper(stroke: .strokeWork, middle: .lightGreen, edge: .paperGreen),
-        Paper(stroke: .strokeReading, middle: .lightBlue, edge: .paperBlue),
-        Paper(stroke: .strokeSideProject, middle: .lightYellow, edge: .paperYellow),
+        Paper(stroke: "StrokePersonal", middle: .lightTerracotta, edge: .paperTerracotta),
+        Paper(stroke: "StrokeWork", middle: .lightGreen, edge: .paperGreen),
+        Paper(stroke: "StrokeReading", middle: .lightBlue, edge: .paperBlue),
+        Paper(stroke: "StrokeSideProject", middle: .lightYellow, edge: .paperYellow),
     ]
 }
 
