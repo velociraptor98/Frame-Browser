@@ -45,7 +45,9 @@ struct BrowserModelTests {
         let browser = BrowserModel()
         browser.newTab(); browser.newTab()
         let ids = browser.tabs.map(\.id), selected = browser.selectedTab
-        browser.moveTabs(from: [0], to: 3)
+        browser.step(browser.tabs[0], by: 1)
+        browser.step(browser.tabs[1], by: 1)
+        #expect(browser.step(browser.tabs[2], by: 1) == 0) // the end
         #expect(browser.tabs.map(\.id) == [ids[1], ids[2], ids[0]])
         #expect(browser.selectedTab === selected)
     }

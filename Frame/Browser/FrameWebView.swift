@@ -7,6 +7,15 @@ import WebKit
 /// An empty or hung page never does, and any page could block ⌘L or ⌘W. Everything not listed
 /// here (⌘S, ⌘B, ⌘[ …) still goes to the page first, so web apps keep their shortcuts.
 final class FrameWebView: WKWebView {
+    weak var owner: BrowserTab?
+
+    /// A click in one side of a split gives that side the keyboard, and the toolbar.
+    override func becomeFirstResponder() -> Bool {
+        let isAccepted = super.becomeFirstResponder()
+        if isAccepted, let owner { owner.browser?.select(owner) }
+        return isAccepted
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if Self.isReserved(event), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
         return super.performKeyEquivalent(with: event)

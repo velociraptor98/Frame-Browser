@@ -19,7 +19,10 @@ final class BrowserModel {
 
     /// The tabs on display, which are those of the current section.
     var tabs: [BrowserTab] { currentSection.tabs }
+    /// In a split, the side that has the keyboard, which the toolbar acts on.
     var selectedTab: BrowserTab { currentSection.selectedTab! }
+    /// The selected tab, beside its partner in a split.
+    var shownTabs: [BrowserTab] { currentSection.shownTabs }
 
     /// Whether the address field is being edited, which keeps the address panel open.
     var isEditingAddress = false
@@ -158,6 +161,7 @@ final class BrowserModel {
         if tab === selectedTab { isEditingAddress = false }
         unlinkChildren(of: tab)
         tab.opener = nil
+        source.separate(tab)
         // The section on display is never empty.
         if source === currentSection, source.tabs.count == 1 { source.insert(makeTab(), after: tab) }
         source.remove(tab)
@@ -234,9 +238,24 @@ final class BrowserModel {
         for child in sections.flatMap(\.tabs) where child.opener === tab { child.opener = nil }
     }
 
-    func moveTabs(from source: IndexSet, to destination: Int) {
-        currentSection.move(from: source, to: destination)
+    /// - Returns: how many places it moved.
+    @discardableResult
+    func step(_ tab: BrowserTab, by direction: Int) -> Int { currentSection.step(tab, by: direction) }
+
+    // MARK: Split
+
+    func canSplit(_ tab: BrowserTab, on side: SplitSide) -> Bool { currentSection.canSplit(tab, on: side) }
+
+    /// Shows the tab on that side of the page, beside the tab on display.
+    func split(_ tab: BrowserTab, on side: SplitSide) {
+        guard canSplit(tab, on: side) else { return }
+        isEditingAddress = false
+        currentSection.split(tab, on: side)
     }
+
+    func separate(_ tab: BrowserTab) { section(of: tab)?.separate(tab) }
+
+    func isSplit(_ tab: BrowserTab) -> Bool { section(of: tab)?.pair(of: tab) != nil }
 
     private func makeTab() -> BrowserTab {
         let tab = BrowserTab(context: context)

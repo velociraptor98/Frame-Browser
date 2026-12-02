@@ -339,6 +339,9 @@ struct TabActions: View {
                 systemImage: browser.isSaved(tab) ? "bookmark.slash" : "bookmark"
             ) { browser.toggleSaved(tab) }
         }
+        if browser.isSplit(tab) {
+            Button("Exit Split View", systemImage: "rectangle") { browser.separate(tab) }
+        }
         Menu("Move to Section", systemImage: "square.grid.2x2") {
             ForEach(browser.sections.filter { !$0.contains(tab) }) { section in
                 Button(section.name) { browser.move(tab, to: section) }

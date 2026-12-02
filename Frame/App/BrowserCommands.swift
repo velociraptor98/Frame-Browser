@@ -53,6 +53,7 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("}") // ⌘⇧]: Shift turns the key into a brace
             Button("Previous Tab") { browser?.selectTab(offset: -1) }
                 .keyboardShortcut("{")
+            Button("Exit Split View") { if let browser { browser.separate(browser.selectedTab) } }
             Divider()
             Button("Save Tab to Section") {
                 if let browser, !browser.saveSelectedTab() { NSSound.beep() }
