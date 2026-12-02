@@ -4,6 +4,8 @@ import SwiftUI
 struct StartView: View {
     @Environment(BrowserModel.self) private var browser
     let section: TabSection
+    /// One side of a split, maybe: what happens here happens to this tab.
+    let tab: BrowserTab
     @State private var hasArrived = Motion.isReduced
 
     var body: some View {
@@ -15,7 +17,7 @@ struct StartView: View {
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                     .background {
                         // Not a tap gesture, which misses clicks in a scroll view.
-                        Button { browser.isEditingAddress = false } label: { Color.clear.contentShape(.rect) }
+                        Button { browser.isEditingAddress = false; browser.select(tab) } label: { Color.clear.contentShape(.rect) }
                             .buttonStyle(.plain)
                             .focusable(false)
                             .accessibilityHidden(true)
@@ -25,6 +27,7 @@ struct StartView: View {
             .background { StartBackground(section: section, hasArrived: hasArrived, layout: StartLayout(page: geometry.size)) }
         }
         .foregroundStyle(Color.frameText)
+        .environment(\.startTab, tab)
         .onAppear { hasArrived = true }
     }
 
@@ -82,9 +85,13 @@ struct StartView: View {
 /// own field: moving the keyboard from one field to another loses keys.
 private struct SearchField: View {
     @Environment(BrowserModel.self) private var browser
+    @Environment(\.startTab) private var tab
 
     var body: some View {
-        Button { browser.editAddress() } label: {
+        Button {
+            if let tab { browser.select(tab) }
+            browser.editAddress()
+        } label: {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).frame(width: 18)
                 Text("Search or enter address").frame(maxWidth: .infinity, alignment: .leading)
@@ -160,6 +167,7 @@ private struct SavedTabsView: View {
 
 private struct SavedTabView: View {
     @Environment(BrowserModel.self) private var browser
+    @Environment(\.startTab) private var startTab
     let section: TabSection
     let tab: SavedTab
     let style: SavedStyle
@@ -243,7 +251,7 @@ private struct SavedTabView: View {
 
     @ViewBuilder
     private var actions: some View {
-        Button("Open", systemImage: "arrow.right") { browser.open(.visit(tab.url)) }
+        Button("Open", systemImage: "arrow.right") { openHere() }
         Button("Open in New Tab", systemImage: "plus.square.on.square") { browser.openInNewTab(tab) }
         Button("Copy Link", systemImage: "link") { tab.url.copyToPasteboard() }
         if !browser.isPrivate {
@@ -258,7 +266,13 @@ private struct SavedTabView: View {
     }
 
     private func open() {
-        if NSApp.currentEvent?.modifierFlags.contains(.command) == true { browser.openInNewTab(tab) } else { browser.open(.visit(tab.url)) }
+        if NSApp.currentEvent?.modifierFlags.contains(.command) == true { browser.openInNewTab(tab) } else { openHere() }
+    }
+
+    /// In this start page's tab, which may be the side of a split without the keyboard.
+    private func openHere() {
+        if let startTab { browser.select(startTab) }
+        browser.open(.visit(tab.url))
     }
 }
 
@@ -352,6 +366,11 @@ extension Color {
                 : NSColor(colorSpace: .sRGB, hue: hue, saturation: 0.16 * saturation + 0.04, brightness: 0.95, alpha: 1)
         })
     }
+}
+
+extension EnvironmentValues {
+    /// The tab whose start page this is.
+    @Entry fileprivate var startTab: BrowserTab?
 }
 
 /// Fades in while moving up into place.

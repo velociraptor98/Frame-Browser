@@ -5,9 +5,7 @@ import SwiftUI
 struct TabRail: View {
     @Environment(BrowserModel.self) private var browser
     let hover: TabHover
-    /// A tab being dragged, once it is above the list.
-    @State private var carried: CarriedTab?
-    @State private var frame = CGRect.zero
+    let dragging: TabDragging
 
     var body: some View {
         VStack(spacing: 6) {
@@ -20,11 +18,11 @@ struct TabRail: View {
                         .help("Private window: nothing is kept once it closes")
                         .accessibilityLabel("Private window")
                 }
-                SectionSwitcher(hover: hover, dropTarget: carried?.section.map { browser.sections[$0 - 1] })
+                SectionSwitcher(hover: hover, dropTarget: dragging.carried?.section.map { browser.sections[$0 - 1] })
                 Rectangle().fill(Color.overlay(0.11, light: 0.1)).frame(width: 24, height: 1)
             }
             .padding(.top, browser.isPrivate ? 8 : 11)
-            TabList(section: browser.currentSection, hover: hover, carried: $carried)
+            TabList(section: browser.currentSection, hover: hover, dragging: dragging)
                 .id(browser.currentSection.number)
             ToolButton("New Tab", "plus", width: TabRow.side, height: TabRow.side, radius: 10, action: browser.newTab)
                 .padding(.bottom, 10)
@@ -33,19 +31,9 @@ struct TabRail: View {
         .background(Color.frameRail, in: shape)
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.overlay(0.08, light: 0.06)).allowsHitTesting(false) }
-        .overlay(alignment: .topLeading) {
-            if let carried, let tab = browser.tabs.first(where: { $0.id == carried.id }) {
-                FaviconView(tab: tab, size: 16)
-                    .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
-                    // Below the pointer, so that the dots stay in view.
-                    .position(x: carried.location.x - frame.minX, y: carried.location.y - frame.minY + 18)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .onChange(of: browser.tabs.map(\.id)) {
             // Closed, or left behind in its section, in the middle of the drag: that doesn't end it.
-            if let carried, !browser.tabs.contains(where: { $0.id == carried.id }) { self.carried = nil }
+            if let carried = dragging.carried, !browser.tabs.contains(where: { $0.id == carried.id }) { dragging.carried = nil }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tabs")
@@ -54,12 +42,28 @@ struct TabRail: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Metrics.railRadius, style: .circular) }
 }
 
+/// A tab dragged out of the list: onto a section's dot, or onto the page to show it beside another.
+@Observable
+final class TabDragging {
+    var carried: CarriedTab?
+    /// Where the page is, in the window.
+    @ObservationIgnored var page = CGRect.zero
+
+    /// The side of the page the pointer is on, if it is on the page.
+    func side(at location: CGPoint) -> SplitSide? {
+        guard page.contains(location) else { return nil }
+        return location.x < page.midX ? .leading : .trailing
+    }
+}
+
 /// Not the tab itself: SwiftUI holds on to the last value of a state, and so to a closed tab.
-private struct CarriedTab {
+struct CarriedTab: Equatable {
     let id: BrowserTab.ID
     let location: CGPoint
     /// Number of the section where it would go.
     let section: Int?
+    /// The side of the page where it would go.
+    let side: SplitSide?
 }
 
 /// Not a `List`: its highlight, spacing and margins can't be made to fit, it takes no clicks in the
@@ -68,7 +72,7 @@ private struct TabList: View {
     @Environment(BrowserModel.self) private var browser
     let section: TabSection
     let hover: TabHover
-    @Binding var carried: CarriedTab?
+    let dragging: TabDragging
     @State private var drag: TabDrag?
     @GestureState private var isDragging = false
     /// Where the highlight is: the selected tab's place, or on its way there.
@@ -78,23 +82,36 @@ private struct TabList: View {
     private static let step = TabRow.side + TabRow.spacing
 
     var body: some View {
-        let selection = Selection(id: section.selectedTab?.id, index: section.tabs.firstIndex { $0 === section.selectedTab } ?? 0)
+        let shown = section.shownTabs
+        let selection = Selection(
+            id: section.selectedTab?.id, index: shown.first.flatMap { first in section.tabs.firstIndex { $0 === first } } ?? 0,
+            rows: shown.count)
         ScrollViewReader { scroll in
             ScrollView(.vertical) {
                 VStack(spacing: TabRow.spacing) {
                     ForEach(section.tabs) { tab in
                         TabRow(tab: tab, hover: hover)
-                            .opacity(carried?.id == tab.id ? 0 : 1)
-                            .offset(y: drag?.id == tab.id ? drag?.offset ?? 0 : 0)
+                            .opacity(dragging.carried?.id == tab.id ? 0 : 1)
+                            .offset(y: drag?.id == tab.id && section.pair(of: tab) == nil ? drag?.offset ?? 0 : 0)
                             .zIndex(drag?.id == tab.id ? 1 : 0)
                             .simultaneousGesture(reorder(tab))
                     }
                 }
                 .background(alignment: .top) {
+                    // Pairs not on display, as a block.
+                    ForEach(section.pairs.filter { !$0.contains(section.selectedTab!) }, id: \.leading.id) { pair in
+                        if let index = section.tabs.firstIndex(where: { $0 === pair.leading }) {
+                            RoundedRectangle(cornerRadius: 10, style: .circular)
+                                .fill(Color.overlay(0.05, light: 0.04))
+                                .frame(width: TabRow.side, height: Self.height(rows: 2))
+                                .offset(y: CGFloat(index) * Self.step)
+                        }
+                    }
                     RoundedRectangle(cornerRadius: 10, style: .circular)
                         .fill(Color.overlay(0.12, light: 0.09))
-                        .frame(width: TabRow.side, height: TabRow.side)
-                        .offset(y: highlightY + (drag?.id == selection.id ? drag?.offset ?? 0 : 0))
+                        .frame(width: TabRow.side, height: Self.height(rows: selection.rows))
+                        .offset(y: highlightY + (drag?.id == selection.id && selection.rows == 1 ? drag?.offset ?? 0 : 0))
+                        .animation(Motion.highlight(distance: TabRow.side), value: selection.rows)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
@@ -114,14 +131,16 @@ private struct TabList: View {
             }
             .onChange(of: isDragging) { _, isDragging in
                 // Also when the drag is cancelled, which has no end of its own.
-                if !isDragging { carried = nil; drag = nil }
+                if !isDragging { dragging.carried = nil; drag = nil }
             }
             .onChange(of: selection.id) { _, id in if let id { scroll.scrollTo(id) } }
         }
     }
 
-    /// Tabs trade places as the dragged one passes the middle of its neighbour. Above the list, it
-    /// can be dropped on a section.
+    private static func height(rows: Int) -> CGFloat { CGFloat(rows) * step - TabRow.spacing }
+
+    /// Tabs trade places as the dragged one passes the middle of its neighbour, or of a pair. Above
+    /// the list it can be dropped on a section, and on the page beside the tab on display.
     private func reorder(_ tab: BrowserTab) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .updating($isDragging) { _, isDragging, _ in isDragging = true }
@@ -133,29 +152,43 @@ private struct TabList: View {
                 let target = browser.sections.first {
                     $0 !== section && hover.frames[.section($0.number)]?.contains(value.location) == true
                 }
-                carried = value.location.y < frame.minY ? CarriedTab(id: tab.id, location: value.location, section: target?.number) : nil
-                guard var current = drag, let index = section.tabs.firstIndex(where: { $0 === tab }) else { return }
+                let side = dragging.side(at: value.location).flatMap { browser.canSplit(tab, on: $0) ? $0 : nil }
+                let isOut = value.location.y < frame.minY || value.location.x > frame.maxX
+                let carried = isOut ? CarriedTab(id: tab.id, location: value.location, section: target?.number, side: side) : nil
+                if dragging.carried != carried { dragging.carried = carried }
+                guard var current = drag, !isOut, let index = section.tabs.firstIndex(where: { $0 === tab }) else { return }
                 let step = Self.step
                 current.offset = value.translation.height - CGFloat(current.moved) * step
-                let direction = current.offset > step / 2 ? 1 : current.offset < -step / 2 ? -1 : 0
-                if direction != 0, section.tabs.indices.contains(index + direction) {
-                    current.moved += direction
-                    current.offset -= CGFloat(direction) * step
-                    browser.moveTabs(from: IndexSet(integer: index), to: direction > 0 ? index + 2 : index - 1)
+                let direction = current.offset > 0 ? 1 : -1
+                if section.tabs.indices.contains(index + direction) {
+                    // A pair is passed as a whole, once the tab is past its middle.
+                    let span = section.pair(of: section.tabs[index + direction]) == nil ? 1 : 2
+                    if abs(current.offset) > CGFloat(span) * step / 2 {
+                        let moved = browser.step(tab, by: direction)
+                        current.moved += direction * moved
+                        current.offset -= CGFloat(direction * moved) * step
+                    }
                 }
                 drag = current
             }
             .onEnded { _ in
-                let target = carried?.section
-                carried = nil
+                let target = dragging.carried
+                dragging.carried = nil
                 drag = nil
-                if let target { browser.move(tab, to: browser.sections[target - 1]) }
+                if let side = target?.side {
+                    browser.split(tab, on: side)
+                } else if let section = target?.section {
+                    browser.move(tab, to: browser.sections[section - 1])
+                }
             }
     }
 
     private struct Selection: Equatable {
         let id: BrowserTab.ID?
+        /// Of the first tab on display.
         let index: Int
+        /// Two in a split.
+        let rows: Int
     }
 
     private struct TabDrag {
@@ -177,7 +210,8 @@ private struct TabRow: View {
     let tab: BrowserTab
     let hover: TabHover
 
-    private var isSelected: Bool { browser.selectedTab === tab }
+    /// On display, alone or in a split.
+    private var isSelected: Bool { browser.shownTabs.contains { $0 === tab } }
     private var showsClose: Bool { hover.row == .tab(tab.id) }
 
     var body: some View {
@@ -208,6 +242,7 @@ private struct TabRow: View {
         .contextMenu { TabActions(tab: tab) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.displayTitle)
+        .accessibilityValue(browser.isSplit(tab) ? "In split view" : "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, select)
         .accessibilityAction(named: "Close Tab") { browser.close(tab) }

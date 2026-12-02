@@ -65,6 +65,7 @@ final class BrowserTab: Identifiable {
         #endif
 
         delegate.tab = self
+        webView.owner = self
         webView.navigationDelegate = delegate
         webView.uiDelegate = delegate
         observe(webView)

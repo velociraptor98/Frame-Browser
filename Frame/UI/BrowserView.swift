@@ -5,6 +5,7 @@ import SwiftUI
 struct BrowserView: View {
     @State private var window: WindowModel
     @State private var hover = TabHover()
+    @State private var dragging = TabDragging()
     @State private var isPointerAtTop = false
     @State private var isPointerOnTopBorder = false
     @State private var isPointerOverToolbar = false
@@ -36,7 +37,7 @@ struct BrowserView: View {
 
     var body: some View {
         HStack(spacing: Metrics.gap) {
-            TabRail(hover: hover)
+            TabRail(hover: hover, dragging: dragging)
                 // From macOS's title bar in full screen, without crossing the page.
                 .onHover { if $0 { isPointerAtTop = false } }
             page.overlay(alignment: .top) { toolbar }
@@ -46,6 +47,7 @@ struct BrowserView: View {
         .overlay(alignment: .top) { topBorder }
         .ignoresSafeArea()
         .overlay { hoverCard.ignoresSafeArea() }
+        .overlay { carriedTab.ignoresSafeArea() }
         .frame(minWidth: 640, minHeight: 400)
         .background(WindowChrome(
             showsButtons: showsToolbar, buttonsPosition: buttonsPosition,
@@ -99,22 +101,77 @@ struct BrowserView: View {
             .allowsWindowActivationEvents(true)
     }
 
+    /// The tab on display, or the two of a split side by side.
     private var page: some View {
-        let shape = RoundedRectangle(cornerRadius: Metrics.pageRadius, style: .circular)
-        return ZStack {
-            WebView(tab: tab, onPointerMove: pointerMoved)
-            Group {
-                if tab.isEmpty { StartView(section: browser.currentSection).id(browser.currentSection.number).transition(.opacity) }
-                if let error = tab.loadError { ErrorView(error: error, tab: tab).transition(.opacity) }
+        let shown = browser.shownTabs
+        return HStack(spacing: Metrics.gap) {
+            // By tab, so that a page keeps its place in the window as a split begins or ends. By
+            // side, a side on its way out would take back the web view the other had just shown.
+            ForEach(shown) { paneTab in
+                pane(paneTab, isFocused: shown.count > 1 && paneTab === tab)
+                    .transition(.opacity)
             }
-            .animation(Motion.ease(Motion.pageFade), value: tab.id)
-            // Draws attention to the toolbar; clicks go through, which ends editing.
-            Color.frameDim.opacity(browser.isEditingAddress ? 1 : 0).allowsHitTesting(false)
         }
-        .animation(Motion.ring, value: browser.isEditingAddress)
+        .animation(Motion.ease(Motion.pageFade), value: shown.map(\.id))
+        .overlay { dropTarget }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { dragging.page = $0 }
+    }
+
+    private func pane(_ paneTab: BrowserTab, isFocused: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Metrics.pageRadius, style: .circular)
+        let isEditing = browser.isEditingAddress && paneTab === tab
+        return ZStack {
+            WebView(tab: paneTab, onPointerMove: pointerMoved)
+            Group {
+                if paneTab.isEmpty {
+                    StartView(section: browser.currentSection, tab: paneTab).id(browser.currentSection.number).transition(.opacity)
+                }
+                if let error = paneTab.loadError { ErrorView(error: error, tab: paneTab).transition(.opacity) }
+            }
+            .animation(Motion.ease(Motion.pageFade), value: paneTab.id)
+            // Draws attention to the toolbar; clicks go through, which ends editing.
+            Color.frameDim.opacity(isEditing ? 1 : 0).allowsHitTesting(false)
+        }
+        .animation(Motion.ring, value: isEditing)
         .background(Color.framePage)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(Color.overlay(0.07)).allowsHitTesting(false) }
+        .overlay {
+            // The side the toolbar acts on.
+            // In the accent colour, which shows on white pages and dark ones.
+            shape.strokeBorder(isFocused ? Color.accentColor.opacity(0.7) : Color.overlay(0.07), lineWidth: isFocused ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+        .animation(Motion.hover, value: isFocused)
+    }
+
+    /// The half of the page where a dragged tab would go.
+    private var dropTarget: some View {
+        GeometryReader { geometry in
+            if let side = dragging.carried?.side {
+                let width = (geometry.size.width - Metrics.gap) / 2
+                RoundedRectangle(cornerRadius: Metrics.pageRadius, style: .circular)
+                    .fill(Color.accentColor.opacity(0.14))
+                    .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 2)
+                    .frame(width: width, height: geometry.size.height)
+                    .offset(x: side == .leading ? 0 : width + Metrics.gap)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.ease(0.15), value: dragging.carried?.side)
+        .allowsHitTesting(false)
+    }
+
+    /// Follows the pointer, a little below it so that the section dots stay in view.
+    private var carriedTab: some View {
+        GeometryReader { geometry in
+            let origin = geometry.frame(in: .global).origin
+            if let carried = dragging.carried, let tab = browser.tabs.first(where: { $0.id == carried.id }) {
+                FaviconView(tab: tab, size: 16)
+                    .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+                    .position(x: carried.location.x - origin.x, y: carried.location.y - origin.y + 18)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private var hoverCard: some View {
@@ -146,8 +203,18 @@ struct BrowserView: View {
     /// Returns the keyboard to the page. On the start page the address field has it.
     private func focusPage() {
         guard !tab.isEmpty else { return }
-        // After SwiftUI has put the selected tab's web view in the window.
-        Task { tab.webView?.window?.makeFirstResponder(tab.webView) }
+        // Once SwiftUI has put the selected tab's web view in the window, which for a side of a
+        // split that has just appeared takes a moment longer.
+        let tab = tab
+        Task {
+            for _ in 0..<10 {
+                if let webView = tab.webView, let window = webView.window {
+                    if tab === browser.selectedTab, !browser.isEditingAddress { window.makeFirstResponder(webView) }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
     }
 
     private func pointerMoved(_ distance: CGFloat?) {
