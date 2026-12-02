@@ -26,6 +26,7 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 - [x] Full-screen video and page elements
 - [x] Web Inspector: right-click a page and choose Inspect Element
 - [x] Find in page (⌘F), with every match highlighted and counted
+- [x] Downloads, listed from the tab rail (⌥⌘L), into the Downloads folder
 
 **Privacy and security**
 - [x] Ad and tracker blocking on by default: EasyList and EasyPrivacy, plus Fanboy's Annoyances in Strict
@@ -35,10 +36,10 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 - [x] Clear browsing data by time range, or one site's data at a time
 - [x] Pop-ups only from a click; a page's run of dialogs can be stopped
 - [x] Links that open another app ask first
+- [x] A page that starts more than one download by itself asks first; downloaded files are checked by Gatekeeper before they open
 - [x] Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) taken out of links
 
 **Not yet**
-- [ ] Downloads
 - [ ] Tabs restored after quitting
 - [ ] History
 - [ ] Per-site permissions (camera, microphone, location are denied for now)

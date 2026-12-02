@@ -24,9 +24,13 @@ struct TabRail: View {
             .padding(.top, browser.isPrivate ? 8 : 11)
             TabList(section: browser.currentSection, hover: hover, dragging: dragging)
                 .id(browser.currentSection.number)
+            if !browser.downloads.items.isEmpty {
+                DownloadsButton(hover: hover).transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
             ToolButton("New Tab", "plus", width: TabRow.side, height: TabRow.side, radius: 10, action: browser.newTab)
                 .padding(.bottom, 10)
         }
+        .animation(Motion.previewIn, value: browser.downloads.items.isEmpty)
         .frame(width: Metrics.railWidth)
         .background(Color.frameRail, in: shape)
         .clipShape(shape)
@@ -198,7 +202,7 @@ private struct TabList: View {
     }
 }
 
-private struct TabRow: View {
+struct TabRow: View {
     static let side: CGFloat = 40
     static let spacing: CGFloat = 6
     static let iconSize: CGFloat = 20

@@ -93,7 +93,8 @@ _Pick one primary direction (and optionally a secondary). Delete the rest._
 - [ ] History (stored locally, e.g. SwiftData)
 - [x] Saved tabs, per section (Frame's bookmarks)
 - [ ] Saved tabs: renaming, reordering, import and export
-- [ ] Downloads manager
+- [x] Downloads: the list beside the rail, stop, try again, show in Finder
+- [ ] Downloads: a list kept after quitting, choosing where files go
 - [x] Find in page (⌘F, ⌘G, ⇧⌘G, ⌘E)
 - [ ] Zoom
 - [x] Settings window (search engine, blocking, browsing data)
@@ -146,6 +147,7 @@ Frame.app
 - **Saved tabs:** one property list (`SavedTabs`), shared by all windows, with the icons Frame had already decoded, made into PNGs again. Only `https:` addresses, without any name or password in them, and only once the page is on screen, as its title belongs to the page before until then. A file that can't be read is set aside, not overwritten. Clearing browsing data leaves them alone. Private windows show them but can't add to them
 - **Link cleaning:** `LinkCleaner` drops only names used for tracking and nothing else, and leaves affiliate codes alone. What the user opens is cleaned before it shows; a page's link or redirect is cancelled and loaded again without them, as WebKit can't change a navigation. Not for forms that send data, history, or moves within a page. A site that puts the parameters back by itself keeps them, so it can't loop
 - **Find in page:** AppKit's find bar (`NSTextFinder`), which WebKit searches for, so matches are counted and highlighted. `PageView` holds it over the page's top right corner. It joins the view hierarchy only while shown: AppKit takes a find bar with a superview as already on screen. ⌘F goes to the page first, as in Safari
+- **Downloads:** WebKit writes to `name.part` in the Downloads folder, and Frame gives the file its name once whole, so half a file never passes for one. Names are cleaned of folders, leading dots and invisible characters (one can turn `fdp.exe` into what reads as `exe.pdf`). Finished files get the quarantine mark, so Gatekeeper checks them; a private window's leave out the addresses, which macOS logs. Frame never opens one by itself. A click or an address the user opens downloads at once; a page may start one more by itself, then asks (`DownloadLimiter`). A script's click doesn't count as the user's: WebKit gives it no mouse button. Files in frames aren't downloaded. `data:` is allowed for a file, as pages save what they make that way. The list is in memory: normal windows share one, which survives clearing everything (it empties); a private window's stops its downloads when it closes. Quitting asks while any are running
 - **Clearing:** WebKit's "remove all" leaves HSTS, alternative services and tracking-prevention records, and its default store can't be deleted. So Frame has a store of its own, and clearing everything starts another and deletes the old one. WebKit may refuse while it holds on to finished pages; Frame tries again every five minutes and at launch. The default store, used until December 2026, stays (cookies copied) until everything is cleared; its files go at the next launch
 - **Memory:** four things in Apple's frameworks keep objects forever unless avoided, and the `leaks` tool sees none of them, so count objects with `heap` over repeated use. A script message handler and its controller hold each other until the handler is removed (`HidingScript.remove`). `URLSession.bytes` leaks its task unless read to the end, even when cancelled (hence `LimitedDownload`). A `URLSession` stays until it is invalidated, so `IconSession` does that once nothing uses it. Replacing a page with `about:blank` just before its web view goes leaks its history entry. SwiftUI also keeps a state's previous value, so `@State` never holds a tab, and it makes `BrowserView` more often than it shows it, so the browser is made lazily. The asset catalog keeps every picture it has shown, so the start pages' strokes (14 MB each, decoded) are plain files that `Stroke` loads and lets go once no start page shows them
 - **Testing:** the app and its tests share a container with the Frame in use. Pass another bundle identifier to keep them apart: `PRODUCT_BUNDLE_IDENTIFIER='com.ikistudios.frame.dev.$(TARGET_NAME)'`
@@ -164,7 +166,7 @@ Frame.app
 - Camera, microphone and location are always refused
 - Nothing about open windows is saved by macOS (page titles, window pictures)
 - Release builds have no debugging entitlement
-- Still missing: Global Privacy Control (macOS 27), downloads; a signing certificate (an ad-hoc build asks for the keychain again after each rebuild)
+- Still missing: Global Privacy Control (macOS 27); a signing certificate (an ad-hoc build asks for the keychain again after each rebuild)
 - Keep the app's own permissions (entitlements) minimal; consider App Sandbox
 - Sign and notarize every build
 - If self-updating: use Sparkle, keep signing keys offline/secure

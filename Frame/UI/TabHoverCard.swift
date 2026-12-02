@@ -9,6 +9,7 @@ final class TabHover {
     enum Target: Hashable {
         case tab(BrowserTab.ID)
         case section(Int)
+        case downloads
     }
 
     /// Whose card is showing.
@@ -63,10 +64,18 @@ final class TabHover {
     }
 
     /// Opens a tab's card for a moment, or until the pointer has been on it.
-    func show(_ tab: BrowserTab, for duration: Duration) {
+    func show(_ tab: BrowserTab, for duration: Duration) { show(.tab(tab.id), for: duration) }
+
+    /// Opens a card for a moment, or until the pointer has been on it.
+    func show(_ target: Target, for duration: Duration) {
         dismiss()
-        shown = .tab(tab.id)
+        shown = target
         schedule(after: duration) { $0.shown = nil }
+    }
+
+    /// Opens a card at once, or closes it: for a click rather than the pointer passing by.
+    func toggle(_ target: Target) {
+        if shown == target { dismiss() } else { pending?.cancel(); highlight = nil; shown = target }
     }
 
     /// Opens a section's card for the keyboard.

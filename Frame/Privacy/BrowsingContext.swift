@@ -11,18 +11,24 @@ final class BrowsingContext {
     let exceptions: SiteExceptions
     /// For site icons, which Frame fetches itself.
     let icons = IconSession()
+    /// Normal windows keep theirs when everything is cleared, as files may still be on their way.
+    let downloads: DownloadList
     private let preparation: Task<Void, Never>?
 
     /// - Parameter preparation: what pages wait for before they load.
-    init(isPrivate: Bool, dataStore: WKWebsiteDataStore, exceptions: SiteExceptions, preparation: Task<Void, Never>? = nil) {
+    init(
+        isPrivate: Bool, dataStore: WKWebsiteDataStore, exceptions: SiteExceptions, downloads: DownloadList,
+        preparation: Task<Void, Never>? = nil
+    ) {
         self.isPrivate = isPrivate
+        self.downloads = downloads
         self.dataStore = dataStore
         self.exceptions = exceptions
         self.preparation = preparation
     }
 
-    static func makePrivate() -> BrowsingContext {
-        BrowsingContext(isPrivate: true, dataStore: .nonPersistent(), exceptions: SiteExceptions(defaults: nil))
+    static func makePrivate(downloads: DownloadList = DownloadList()) -> BrowsingContext {
+        BrowsingContext(isPrivate: true, dataStore: .nonPersistent(), exceptions: SiteExceptions(defaults: nil), downloads: downloads)
     }
 
     func prepare() async { await preparation?.value }

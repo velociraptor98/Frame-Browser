@@ -69,7 +69,8 @@ final class BrowsingProfile {
             await Self.copyCookies(from: oldStore, to: store)
             defaults.set(true, forKey: SettingsKey.hasCarriedOver)
         }
-        context = BrowsingContext(isPrivate: false, dataStore: store, exceptions: exceptions, preparation: carryOver)
+        context = BrowsingContext(
+            isPrivate: false, dataStore: store, exceptions: exceptions, downloads: DownloadList(), preparation: carryOver)
     }
 
     /// Deletes cleared stores that were still in use, for as long as Frame runs. WebKit can hold on
@@ -120,9 +121,11 @@ final class BrowsingProfile {
         storeID = UUID()
         defaults.set(storeID.uuidString, forKey: SettingsKey.storeID)
         context.exceptions.removeAll()
+        context.downloads.clear() // the list, not the files
 
         context = BrowsingContext(
-            isPrivate: false, dataStore: WKWebsiteDataStore(forIdentifier: storeID), exceptions: SiteExceptions(defaults: defaults))
+            isPrivate: false, dataStore: WKWebsiteDataStore(forIdentifier: storeID), exceptions: SiteExceptions(defaults: defaults),
+            downloads: context.downloads)
         for window in windows.allObjects { window.reset(to: context) }
 
         // At once, whether or not the store can be deleted yet.

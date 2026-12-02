@@ -33,6 +33,8 @@ enum Motion {
     static var revert: Animation? { ease(0.24) }
     static let confirmationTime = Duration.seconds(1.5)
     static let savedTime = Duration.seconds(2)
+    /// How long the list of downloads shows when one starts.
+    static let downloadsTime = Duration.seconds(4)
     // Start page
     static var stroke: Animation? { ease(0.5) }
     static func rise(delay: Double = 0) -> Animation? { spring(0.35, overshoot: 2.0 / 12)?.delay(delay) }

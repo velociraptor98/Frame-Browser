@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import SwiftUI
@@ -34,6 +35,8 @@ final class BrowserModel {
     private(set) var tabStepRequest = 0
     /// Bumped to show that the selected tab is saved.
     private(set) var savedRequest = 0
+    /// Bumped to show the list of downloads.
+    private(set) var downloadsRequest = 0
 
     /// A window that shares its data with the other normal ones.
     convenience init(profile: BrowsingProfile = .shared, saved: SavedTabs = .shared) {
@@ -213,7 +216,22 @@ final class BrowserModel {
 
     /// The window is closing. SwiftUI may keep this model around, so leave it empty, and let go of
     /// a private window's data.
-    func windowWillClose() { reset(to: isPrivate ? .makePrivate() : context) }
+    func windowWillClose() {
+        // A private window's downloads end with it; their files, once whole, stay.
+        if isPrivate { context.downloads.stopAll() }
+        reset(to: isPrivate ? .makePrivate() : context)
+    }
+
+    // MARK: Downloads
+
+    /// This window's downloads: its own if private, those of every normal window otherwise.
+    var downloads: DownloadList { context.downloads }
+
+    func downloadDidStart() { downloadsRequest += 1 }
+
+    func showDownloads() {
+        if downloads.items.isEmpty { NSSound.beep() } else { downloadsRequest += 1 }
+    }
 
     /// Closes every tab, leaving an empty one.
     func reset(to context: BrowsingContext) {

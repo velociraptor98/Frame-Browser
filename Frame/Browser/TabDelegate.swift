@@ -9,9 +9,16 @@ final class TabDelegate: NSObject {
     private var dialogs = DialogLimiter()
     /// The address last loaded without its tracking parameters.
     private var cleanedURL: URL?
+    private var downloads = DownloadLimiter()
+    /// Whether the user is being asked about a download, so that a page can't line up more.
+    private var isAskingToDownload = false
 
-    /// The user asked for a page, so it gets to show dialogs again.
-    func userNavigated() { dialogs = DialogLimiter() }
+    /// The user asked for a page, so it gets to show dialogs again, and may download what it is.
+    func userNavigated() {
+        dialogs = DialogLimiter()
+        downloads = DownloadLimiter()
+        downloads.userActed()
+    }
 }
 
 // MARK: - Navigation
@@ -23,8 +30,12 @@ extension TabDelegate: WKNavigationDelegate {
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let url = action.request.url
+        // A click of the user's: a script's comes without a mouse button.
+        if action.navigationType == .linkActivated, action.buttonNumber != 0 { downloads.userActed() }
 
-        switch PagePolicy.destination(of: url, isWholePage: action.targetFrame?.isMainFrame ?? true) {
+        // A file to save is no page, so `data:` is fine for one: that is how pages save what they make.
+        let isWholePage = (action.targetFrame?.isMainFrame ?? true) && !action.shouldPerformDownload
+        switch PagePolicy.destination(of: url, isWholePage: isWholePage) {
         case .web: break
         case .blocked: return (.cancel, preferences)
         case .otherApp:
@@ -33,10 +44,6 @@ extension TabDelegate: WKNavigationDelegate {
             if let url, action.navigationType == .linkActivated, action.sourceFrame.isMainFrame {
                 await offerToOpenInOtherApp(url, for: action.sourceFrame, in: webView)
             }
-            return (.cancel, preferences)
-        }
-        if action.shouldPerformDownload {
-            showDownloadError(name: url?.lastPathComponent)
             return (.cancel, preferences)
         }
         if let clean = cleanedAddress(for: action, in: webView) {
@@ -54,6 +61,9 @@ extension TabDelegate: WKNavigationDelegate {
         guard ContentBlocker.shared.enforcesHTTPS else {
             if isMainFrame { showProtectionError(url, canContinue: false) }
             return (.cancel, preferences)
+        }
+        if action.shouldPerformDownload {
+            return (await mayDownload(url?.lastPathComponent, in: webView) ? .download : .cancel, preferences)
         }
         if isMainFrame {
             requestedURL = url
@@ -74,7 +84,8 @@ extension TabDelegate: WKNavigationDelegate {
     /// load wouldn't send. A site that puts the parameters back itself, by a redirect or a script,
     /// gets to keep them, rather than going round for ever.
     private func cleanedAddress(for action: WKNavigationAction, in webView: WKWebView) -> URL? {
-        guard let url = action.request.url, action.targetFrame?.isMainFrame == true,
+        // Nor a link to a file: loaded again, it would lose being one.
+        guard let url = action.request.url, action.targetFrame?.isMainFrame == true, !action.shouldPerformDownload,
               action.request.httpMethod?.uppercased() ?? "GET" == "GET",
               ![.backForward, .reload].contains(action.navigationType),
               tab?.isBlockingOff(for: url) == false,
@@ -97,8 +108,36 @@ extension TabDelegate: WKNavigationDelegate {
             if response.isForMainFrame { tab?.installRules(for: response.response.url) }
             return .allow
         }
-        if response.isForMainFrame { showDownloadError(name: response.response.suggestedFilename) }
-        return .cancel
+        // A file in a frame isn't downloaded: an ad could start one.
+        guard response.isForMainFrame else { return .cancel }
+        return await mayDownload(response.response.suggestedFilename, in: webView) ? .download : .cancel
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        tab?.didStartDownload(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        tab?.didStartDownload(download)
+    }
+
+    /// Asks first if the page has already downloaded something on its own.
+    private func mayDownload(_ name: String?, in webView: WKWebView) async -> Bool {
+        // The page on screen, not what is loading: that may be the file.
+        let host = webView.backForwardList.currentItem?.url.host() ?? ""
+        if downloads.request(from: host) { return true }
+        guard let window = webView.window, !isAskingToDownload else { return false }
+        isAskingToDownload = true
+        defer { isAskingToDownload = false }
+        let alert = NSAlert()
+        alert.messageText = host.isEmpty ? "Allow this page to download files?" : "Allow \(host) to download files?"
+        alert.informativeText = "It has started a download by itself already, and now wants to save “\(DownloadFile.safeName(name))”."
+        // A page can bring this up just as Return is pressed for something else.
+        alert.addButton(withTitle: "Allow").keyEquivalent = ""
+        alert.addButton(withTitle: "Don’t Allow")
+        guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return false }
+        downloads.allow()
+        return true
     }
 
     private func showProtectionError(_ url: URL?, canContinue: Bool) {
@@ -111,14 +150,6 @@ extension TabDelegate: WKNavigationDelegate {
             : .init(
                 title: "Frame can’t load pages safely",
                 message: "The rule that keeps connections on HTTPS couldn’t be set up.", url: url)
-    }
-
-    private func showDownloadError(name: String?) {
-        tab?.navigationDidFail()
-        tab?.loadError = .init(
-            title: "Frame can’t download files yet",
-            message: "“\(name.flatMap { $0.isEmpty ? nil : $0 } ?? "This file")” is meant to be saved, not shown.",
-            url: nil)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

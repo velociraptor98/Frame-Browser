@@ -194,6 +194,22 @@ final class BrowserTab: Identifiable {
         installRules(for: committedURL) // WebKit reports nothing for a load that hadn't really begun
     }
 
+    /// A link or a response became a file to save. The page stays as it was.
+    func didStartDownload(_ download: WKDownload) {
+        guard let context else { return }
+        context.downloads.add(download, page: committedURL ?? opener?.committedURL, isPrivate: context.isPrivate)
+        guard let browser else { return }
+        browser.downloadDidStart()
+        // A tab a link opened only for the file has nothing to show. Not straight away: WebKit is
+        // still telling this tab about it.
+        guard isPopup, committedURL == nil else { return }
+        Task { [weak self] in
+            guard let self, self.committedURL == nil, let section = browser.section(of: self),
+                  section !== browser.currentSection || section.tabs.count > 1 else { return }
+            browser.close(self)
+        }
+    }
+
     /// Find in page, with AppKit's find bar, which WebKit searches for: every match is highlighted
     /// and counted.
     func find(_ action: NSTextFinder.Action) {

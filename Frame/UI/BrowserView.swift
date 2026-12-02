@@ -67,6 +67,7 @@ struct BrowserView: View {
         }
         .onChange(of: browser.tabStepRequest) { hover.dismiss() }
         .onChange(of: browser.savedRequest) { hover.show(tab, for: Motion.savedTime) }
+        .onChange(of: browser.downloadsRequest) { hover.show(.downloads, for: Motion.downloadsTime) }
         .onChange(of: tab.isEmpty) { _, isEmpty in
             // The start page's tab has begun to load something.
             if !isEmpty, !browser.isEditingAddress { focusPage() }
@@ -189,6 +190,10 @@ struct BrowserView: View {
                     case .section(let number):
                         HoverPopover(hover: hover, button: button, available: geometry.size.height, arrowOffset: 28) { arrowY, maxHeight in
                             SectionCard(section: browser.sections[number - 1], hover: hover, arrowY: arrowY, available: maxHeight)
+                        }
+                    case .downloads:
+                        HoverPopover(hover: hover, button: button, available: geometry.size.height, arrowOffset: 28) { arrowY, maxHeight in
+                            DownloadsCard(hover: hover, arrowY: arrowY, available: maxHeight)
                         }
                     }
                 }

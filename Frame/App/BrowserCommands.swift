@@ -52,6 +52,9 @@ struct BrowserCommands: Commands {
             Button("Stop Loading") { tab?.stop() }
                 .keyboardShortcut(".")
             Divider()
+            Button("Show Downloads") { browser?.showDownloads() }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+            Divider()
         }
 
         CommandMenu("History") {
