@@ -40,6 +40,14 @@ struct FindInPageTests {
         try await tab.webView?.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
     }
 
+    /// How many highlights the page has. Each world keeps its own copy of `CSS.highlights`, filled
+    /// when the world first reads it and not told of changes made from another world, so it is read
+    /// from a world new each time.
+    private func highlightCount(_ tab: BrowserTab) async throws -> Int? {
+        let world = WKContentWorld.world(name: "FindInPageTests-\(UUID().uuidString)")
+        return try await tab.webView?.callAsyncJavaScript("return CSS.highlights.size", arguments: [:], in: nil, contentWorld: world) as? Int
+    }
+
     @Test func findsTheTextAsItReads() async throws {
         let tab = try await page()
         // Across elements and in any case; not hidden, in scripts or fields, nor across paragraphs or lines.
@@ -89,11 +97,11 @@ struct FindInPageTests {
         tab.finding.show()
         _ = await search("needle", in: tab)
         _ = await tab.finding.update(.step(1))
-        #expect(try await inPage("return CSS.highlights.size", tab) as? Int == 2)
+        #expect(try await highlightCount(tab) == 2)
         tab.finding.hide()
         await tab.finding.update(.close)
         #expect(!tab.finding.isShown)
-        #expect(try await inPage("return CSS.highlights.size", tab) as? Int == 0)
+        #expect(try await highlightCount(tab) == 0)
         #expect(try await inPage("return getSelection().toString()", tab) as? String == "Needle")
         tab.shutDown()
     }
