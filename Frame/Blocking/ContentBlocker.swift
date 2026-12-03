@@ -10,6 +10,8 @@ import WebKit
 @Observable
 final class ContentBlocker {
     static let shared = ContentBlocker()
+    /// The rule list that keeps connections on HTTPS. What it blocks is no ad or tracker.
+    nonisolated static let httpsRulesIdentifier = "secure-only"
 
     enum State { case preparing, ready, failed }
 
@@ -75,7 +77,7 @@ final class ContentBlocker {
     private func load() async {
         if secureOnly == nil {
             secureOnly = try? await store.compileContentRuleList(
-                forIdentifier: "secure-only", encodedContentRuleList: HTTPSPolicy.contentRules)
+                forIdentifier: Self.httpsRulesIdentifier, encodedContentRuleList: HTTPSPolicy.contentRules)
         }
         let level = AppSettings.blockingLevel(in: defaults)
         var loaded = await compiled(level, bundledOnly: false)
@@ -115,7 +117,7 @@ final class ContentBlocker {
         guard let hiding = await Self.save(output.hiding, for: source.key) else { return nil }
         defaults.set([source.key: lists.count], forKey: SettingsKey.compiledLists)
         for identifier in await store.availableIdentifiers() ?? []
-        where identifier != "secure-only" && !identifier.hasPrefix(source.key) {
+        where identifier != Self.httpsRulesIdentifier && !identifier.hasPrefix(source.key) {
             try? await store.removeContentRuleList(forIdentifier: identifier)
         }
         return (lists, HidingScript(hiding.names, source: hiding.script))

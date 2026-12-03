@@ -36,6 +36,8 @@ final class BrowserTab: Identifiable {
     private(set) var hasOnlySecureContent = false
     private(set) var favicon: CGImage?
     var loadError: LoadError?
+    /// What blocking stopped on the page on screen.
+    private(set) var blocked = BlockedCount()
 
     /// What the user asked for in the address bar, until it arrives or something else is loaded.
     private var requested: (url: URL, navigation: WKNavigation?)?
@@ -130,6 +132,9 @@ final class BrowserTab: Identifiable {
         context?.exceptions.set(!isBlockingOff, for: loadError?.url ?? url)
         reload()
     }
+
+    /// A rule list stopped a request the page made.
+    func didBlock(_ url: URL, list: String) { blocked.record(url, list: list) }
 
     /// Sets up blocking for the page about to load, or again for the current one if that failed.
     func installRules(for url: URL?) {
@@ -280,6 +285,7 @@ final class BrowserTab: Identifiable {
     /// Drops the icon as soon as a different site is on screen.
     func pageDidCommit() {
         committedURL = webView?.url
+        blocked = BlockedCount()
         finding.pageDidChange()
         installRules(for: committedURL)
         endRequest()

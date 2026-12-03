@@ -31,6 +31,7 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 **Privacy and security**
 - [x] Ad and tracker blocking on by default: EasyList and EasyPrivacy, plus Fanboy's Annoyances in Strict
 - [x] Filter lists updated daily, and blocking can be turned off for one site
+- [x] The toolbar's shield counts the ads and trackers blocked on the page; its tooltip says how many domains they came from
 - [x] HTTPS only, with no exceptions, local addresses included
 - [x] Private windows (⇧⌘N) that keep nothing once closed
 - [x] Clear browsing data by time range, or one site's data at a time

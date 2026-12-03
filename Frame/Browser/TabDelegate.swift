@@ -296,6 +296,24 @@ extension TabDelegate: WKNavigationDelegate {
     }
 }
 
+// MARK: - What blocking stopped
+
+extension TabDelegate {
+    /// WebKit reports each request a rule stopped through this, which Safari counts trackers with.
+    /// It isn't public: if a later macOS no longer calls it, the shield just shows no count.
+    @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
+    func webView(
+        _ webView: WKWebView, contentRuleListWithIdentifier identifier: String, performedAction action: NSObject, forURL url: URL
+    ) {
+        let blockedLoad = NSSelectorFromString("blockedLoad")
+        guard identifier != ContentBlocker.httpsRulesIdentifier, // insecure, which isn't the same as an ad
+              action.responds(to: blockedLoad), action.value(forKey: "blockedLoad") as? Bool == true,
+              url != requestedURL // the page itself, which shows an error instead
+        else { return }
+        tab?.didBlock(url, list: identifier)
+    }
+}
+
 // MARK: - Pop-ups, dialogs, permissions
 
 extension TabDelegate: WKUIDelegate {

@@ -160,6 +160,45 @@ struct BlockingTests {
         tab.shutDown()
     }
 
+    /// What the shield counts comes from WebKit through a method that isn't public, so this would
+    /// show a macOS that stopped calling it.
+    @Test func countsWhatItBlocksOnAPage() async throws {
+        let tab = BrowserTab(context: .makePrivate())
+        await ContentBlocker.shared.prepare()
+        tab.webView?.loadSimulatedRequest(
+            URLRequest(url: URL(string: "https://frame-test.example/")!),
+            responseHTML: """
+                <!doctype html>
+                <script src="https://www.google-analytics.com/analytics.js"></script>
+                <script src="https://www.google-analytics.com/gtag.js"></script>
+                <img src="http://plain.example/a.png">
+                <script>onload = () => document.title = 'done'</script>
+                """)
+        for _ in 0..<200 where tab.title != "done" { try await Task.sleep(for: .milliseconds(25)) }
+        try #require(tab.title == "done")
+        // The plain HTTP image is blocked too, but by the HTTPS rule, which isn't counted.
+        #expect(tab.blocked.requests == 2)
+        #expect(tab.blocked.domains == ["google-analytics.com"])
+
+        tab.webView?.loadSimulatedRequest(
+            URLRequest(url: URL(string: "https://frame-test.example/next")!), responseHTML: "<!doctype html><title>next</title>")
+        for _ in 0..<200 where tab.title != "next" { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(tab.blocked == BlockedCount())
+        tab.shutDown()
+    }
+
+    @Test nonisolated func countsEachRequestOnce() {
+        let tracker = URL(string: "https://www.tracker.example/p.gif")!
+        var count = BlockedCount()
+        count.record(tracker, list: "a-0")
+        count.record(tracker, list: "a-1") // the same request, by another list
+        #expect(count.requests == 1)
+        count.record(tracker, list: "a-0") // the page asked again
+        count.record(URL(string: "https://ads.example/x.js")!, list: "a-1")
+        #expect(count.requests == 3)
+        #expect(count.domains == ["tracker.example", "ads.example"])
+    }
+
     @Test func rejectsDamagedDownloads() {
         #expect(!FilterList.isPlausible("<html>503</html>"))
         #expect(!FilterList.isPlausible("[Adblock Plus 2.0]\n! Version: 1\n||a.com^"))

@@ -123,13 +123,59 @@ struct PageToolbar: View {
             ToolButton("Blocking isn’t available", "exclamationmark.shield", enabled: false) {}
         } else if tab.isBlockingOff {
             ToolButton("Block Ads and Trackers on \(tab.displayAddress)", "shield.slash", action: tab.toggleBlocking)
+        } else if (tab.loadError?.url ?? tab.url)?.asciiHost != nil {
+            // An error page loaded nothing, whatever the page before it did.
+            ShieldButton(blocked: tab.loadError == nil ? tab.blocked : BlockedCount(), site: tab.displayAddress, action: tab.toggleBlocking)
         } else {
-            let hasSite = (tab.loadError?.url ?? tab.url)?.asciiHost != nil
-            ToolButton(
-                hasSite ? "Allow Ads and Trackers on \(tab.displayAddress)" : "Ads and trackers are blocked",
-                "shield", enabled: hasSite, action: tab.toggleBlocking)
+            ToolButton("Ads and trackers are blocked", "shield", enabled: false) {}
         }
     }
+}
+
+/// The shield on a site with blocking on, with how many requests it stopped on the page.
+/// Pressing it allows them on the site.
+private struct ShieldButton: View {
+    let blocked: BlockedCount
+    let site: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .circular)
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "shield").font(.system(size: 14, weight: .medium))
+                Text(count)
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(blocked.requests)))
+                    .animation(Motion.ease(0.2), value: blocked.requests)
+            }
+            .padding(.horizontal, 9)
+            // Room for three digits, so the address beside it doesn't move as the count grows.
+            .frame(minWidth: 58)
+            .frame(height: 30)
+            .background(Color.overlay(isHovered ? 0.08 : 0), in: shape)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.frameControl)
+        .onHover { isHovered = $0 }
+        .help(help)
+        .accessibilityLabel("Allow Ads and Trackers on \(site)")
+        .accessibilityValue(summary)
+    }
+
+    private var count: String { blocked.requests > 999 ? "999+" : "\(blocked.requests)" }
+
+    private var summary: String {
+        let requests = blocked.requests, domains = blocked.domains.count
+        if requests == 0 { return "Nothing blocked on this page" }
+        return "\(requests) \(requests == 1 ? "ad or tracker" : "ads and trackers") blocked on this page, from "
+            + "\(domains) \(domains == 1 ? "domain" : "domains")"
+    }
+
+    private var help: String { "\(summary)\nAllow Ads and Trackers on \(site)" }
 }
 
 /// Grows out of the bottom of the address field. The panel is drawn offset, so it is scaled about
