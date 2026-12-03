@@ -130,10 +130,19 @@ struct BrowserView: View {
                 if let error = paneTab.loadError { ErrorView(error: error, tab: paneTab).transition(.opacity) }
             }
             .animation(Motion.ease(Motion.pageFade), value: paneTab.id)
+            if paneTab.finding.isShown, paneTab.canFind {
+                FindBar(find: paneTab.finding) { closeFind(in: paneTab) }
+                    .padding(.top, FindBar.top)
+                    .padding(.leading, Metrics.toolbarInset)
+                    .padding(.trailing, Metrics.toolbarSideInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+            }
             // Draws attention to the toolbar; clicks go through, which ends editing.
             Color.frameDim.opacity(isEditing ? 1 : 0).allowsHitTesting(false)
         }
         .animation(Motion.ring, value: isEditing)
+        .animation(Motion.ease(0.15), value: paneTab.finding.isShown)
         .background(Color.framePage)
         .clipShape(shape)
         .overlay {
@@ -203,6 +212,12 @@ struct BrowserView: View {
             }
         }
         .animation(Motion.previewOut, value: hover.shown == nil)
+    }
+
+    /// Back to the page, with the keyboard, and the match selected.
+    private func closeFind(in paneTab: BrowserTab) {
+        paneTab.finding.hide()
+        if let webView = paneTab.webView { webView.window?.makeFirstResponder(webView) }
     }
 
     /// Returns the keyboard to the page. On the start page the address field has it.

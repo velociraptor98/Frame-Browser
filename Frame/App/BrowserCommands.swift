@@ -35,13 +35,13 @@ struct BrowserCommands: Commands {
             Divider()
             // The page sees these keys first, as in Safari, so web apps can have their own Find.
             Menu("Find") {
-                Button("Find…") { tab?.find(.showFindInterface) }
+                Button("Find…") { tab?.showFind() }
                     .keyboardShortcut("f")
-                Button("Find Next") { tab?.find(.nextMatch) }
+                Button("Find Next") { tab?.findNext() }
                     .keyboardShortcut("g")
-                Button("Find Previous") { tab?.find(.previousMatch) }
+                Button("Find Previous") { tab?.findPrevious() }
                     .keyboardShortcut("g", modifiers: [.command, .shift])
-                Button("Use Selection for Find") { tab?.find(.setSearchString) }
+                Button("Use Selection for Find") { tab?.useSelectionForFind() }
                     .keyboardShortcut("e")
             }
         }
