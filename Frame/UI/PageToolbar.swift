@@ -13,12 +13,17 @@ struct PageToolbar: View {
     @State private var text = ""
     @State private var hasArrived = Motion.isReduced
     @State private var isAtRest = Motion.isReduced
+    /// From history, for what is typed.
+    @State private var pages: [HistoryEntry] = []
+    /// The row of the panel that Return opens.
+    @State private var highlighted = 0
 
     private var provider: SearchProvider { SearchProvider(engine: engine, customTemplate: customTemplate) }
 
     var body: some View {
         let tab = browser.selectedTab
         let action = browser.isEditingAddress ? AddressResolver(search: provider).resolve(text) : nil
+        let rows = action.map { Suggestion.list(for: $0, pages: pages) } ?? []
 
         HStack(spacing: 14) {
             if hasWindowButtons { Color.clear.frame(width: WindowChrome.buttonsWidth) }
@@ -31,10 +36,12 @@ struct PageToolbar: View {
             Group {
                 // On the start page too, shown or not, so that typing there needs no change of field.
                 if browser.isEditingAddress || tab.isEmpty {
-                    AddressField(text: $text, isAtRest: isAtRest) { if let action { browser.open(action) } }
+                    AddressField(text: $text, isAtRest: isAtRest) { move($0, in: rows) } submit: {
+                        if !rows.isEmpty { browser.open(rows[min(highlighted, rows.count - 1)].action) }
+                    }
                         .overlay(alignment: .top) {
-                            if let action, hasArrived { // the panel comes out of the field
-                                SuggestionPanel(action: action, text: text, engine: provider.displayName) { browser.open(action) }
+                            if action != nil, hasArrived { // the panel comes out of the field
+                                SuggestionPanel(rows: rows, engine: provider.displayName, highlighted: $highlighted) { browser.open($0.action) }
                                     .padding(.horizontal, -10)
                                     .offset(y: Metrics.controlHeight + 8)
                                     .transition(.asymmetric(
@@ -72,6 +79,7 @@ struct PageToolbar: View {
         }
         .foregroundStyle(Color.frameText)
         .font(.system(size: 13))
+        .task(id: "\(browser.isEditingAddress) \(text)") { await suggest() }
         .task(id: isShown) {
             hasArrived = isShown && Motion.isReduced
             isAtRest = hasArrived
@@ -83,6 +91,28 @@ struct PageToolbar: View {
             guard !Task.isCancelled else { return }
             isAtRest = true
         }
+    }
+
+    /// Pages from history for what is typed. Not for the address the field starts with, which
+    /// hasn't been typed.
+    private func suggest() async {
+        highlighted = 0
+        let tab = browser.selectedTab
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard browser.isEditingAddress, !typed.isEmpty, text != (tab.loadError?.url ?? tab.url)?.absoluteString else {
+            pages = []
+            return
+        }
+        let found = await BrowsingProfile.shared.history.suggestions(for: typed)
+        if !Task.isCancelled { pages = found }
+    }
+
+    /// Up and down the panel's rows, stopping at either end.
+    /// - Returns: whether there was a list to move in.
+    private func move(_ direction: Int, in rows: [Suggestion]) -> Bool {
+        guard rows.count > 1 else { return false }
+        highlighted = min(max(highlighted + direction, 0), rows.count - 1)
+        return true
     }
 
     /// Centred until it is edited, with Reload at its end.
@@ -196,47 +226,88 @@ private struct PanelScale: ViewModifier {
     }
 }
 
-/// What pressing Return will do.
+/// What pressing Return will do, and pages from history that it could open instead.
 private struct SuggestionPanel: View {
-    let action: AddressAction
-    let text: String
+    let rows: [Suggestion]
     let engine: String
+    @Binding var highlighted: Int
+    let open: (Suggestion) -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            // By position, so a row that stays as the text changes doesn't come in again.
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                SuggestionRow(suggestion: row, engine: engine, index: index, isHighlighted: index == highlighted) { open(row) }
+                    .onHover { if $0 { highlighted = index } }
+            }
+        }
+        .padding(6)
+        .floating(.framePanel, radius: 16, border: 0.1)
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.4), radius: 30, y: 24)
+    }
+}
+
+private struct SuggestionRow: View {
+    let suggestion: Suggestion
+    let engine: String
+    let index: Int
+    let isHighlighted: Bool
     let open: () -> Void
     @State private var isShown = false
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                Image(systemName: isSearch ? "magnifyingglass" : "globe").font(.system(size: 13, weight: .medium)).frame(width: 14)
-                Text(title).fontWeight(.semibold)
-                Spacer(minLength: 12)
-                HStack(spacing: 6) {
-                    Text(isSearch ? "Search \(engine)" : "Open")
-                    Image(systemName: "return")
+                switch suggestion {
+                case .typed(let action):
+                    Image(systemName: Self.isSearch(action) ? "magnifyingglass" : "globe")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 14)
+                    Text(Self.title(of: action)).fontWeight(.semibold)
+                    Spacer(minLength: 12)
+                    HStack(spacing: 6) {
+                        Text(Self.isSearch(action) ? "Search \(engine)" : "Open")
+                        if isHighlighted { Image(systemName: "return") }
+                    }
+                    .font(.system(size: 12))
+                    .opacity(0.88)
+                case .page(let entry):
+                    let address = Suggestion.shown(entry.url)
+                    Color.clear.frame(width: 14) // lines up with the text above
+                    Text(entry.title.isEmpty ? address : entry.title)
+                    if !entry.title.isEmpty {
+                        // Before the title gets the room: any page can choose a title that looks like
+                        // another site's address, so the real one always shows, its host first.
+                        Text(address)
+                            .font(.system(size: 12))
+                            .foregroundStyle(isHighlighted ? Color.white.opacity(0.75) : Color.frameSecondary)
+                            .truncationMode(.tail)
+                            .frame(minWidth: 0, maxWidth: 260, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutPriority(1)
+                    }
+                    Spacer(minLength: 12)
+                    if isHighlighted { Image(systemName: "return").font(.system(size: 12)).opacity(0.88) }
                 }
-                .font(.system(size: 12))
-                .opacity(0.88)
             }
             .lineLimit(1)
-            .foregroundStyle(.white)
+            .foregroundStyle(isHighlighted ? Color.white : Color.frameText)
             .padding(.horizontal, 10)
             .frame(height: 36)
-            .background(Color.accentColor, in: .rect(cornerRadius: 8, style: .circular))
+            .background(isHighlighted ? Color.accentColor : .clear, in: .rect(cornerRadius: 8, style: .circular))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isHighlighted ? .isSelected : [])
         .offset(y: isShown || Motion.isReduced ? 0 : 5)
         .opacity(isShown || Motion.isReduced ? 1 : 0)
-        .onAppear { withAnimation(Motion.suggestionRow(0)) { isShown = true } }
-        .padding(6)
-        .floating(.framePanel, radius: 16, border: 0.1)
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.4), radius: 30, y: 24)
+        .onAppear { withAnimation(Motion.suggestionRow(index)) { isShown = true } }
     }
 
-    private var isSearch: Bool { if case .search = action { true } else { false } }
+    private static func isSearch(_ action: AddressAction) -> Bool { if case .search = action { true } else { false } }
 
-    private var title: String {
+    private static func title(of action: AddressAction) -> String {
         switch action {
         case .visit(let url): url.asciiHost ?? url.absoluteString
         case .search(_, let query): query
@@ -248,6 +319,8 @@ private struct AddressField: View {
     @Environment(BrowserModel.self) private var browser
     @Binding var text: String
     let isAtRest: Bool
+    /// Up (-1) or down (1) the suggestions. Returns whether there were any to move through.
+    let move: (Int) -> Bool
     let submit: () -> Void
     @State private var selection: TextSelection?
     @State private var hasRing = false
@@ -261,6 +334,8 @@ private struct AddressField: View {
                 .autocorrectionDisabled()
                 .focused($isFocused)
                 .onSubmit(submit)
+                .onKeyPress(.downArrow) { move(1) ? .handled : .ignored }
+                .onKeyPress(.upArrow) { move(-1) ? .handled : .ignored }
                 .onExitCommand { browser.isEditingAddress = false }
                 // AppKit's field lags behind a moving toolbar, so its text is drawn here until then.
                 .opacity(isAtRest ? 1 : 0)

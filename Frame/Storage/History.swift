@@ -1,6 +1,7 @@
 import Foundation
 import OSLog
 import SQLite3
+import Synchronization
 
 /// A page in the History list: one for each page and day, with that day's latest visit.
 nonisolated struct HistoryEntry: Identifiable, Equatable, Sendable {
@@ -14,7 +15,9 @@ nonisolated struct HistoryEntry: Identifiable, Equatable, Sendable {
 /// The pages visited in normal windows, kept for a year. Private windows have none.
 ///
 /// In SQLite, on a queue of its own: changes are made in the order they were asked for, and
-/// searching a long history doesn't hold up the window.
+/// searching a long history doesn't hold up the window. Each visit is a row of `visits`, which the
+/// History list reads by day; `pages` has one row for each address, which the address field searches
+/// as it is typed in, so that a year of visits doesn't have to be gone through for each key.
 nonisolated final class History: @unchecked Sendable {
     static let shared = History(
         // The test host is the app itself, which mustn't add to the user's history.
@@ -26,11 +29,19 @@ nonisolated final class History: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Frame.History", qos: .utility)
     /// `nil` if it couldn't be opened; then nothing is kept.
     private var db: OpaquePointer?
+    /// The latest search from the address field. Older ones still waiting are skipped: they have
+    /// been typed past.
+    private let latestSuggestions = Mutex(0)
 
     /// - Parameter file: `nil` keeps it in memory, for as long as it exists.
     init(file: URL?) {
         db = Self.open(file)
-        execute("DELETE FROM visits WHERE date < ?", .real(Date.now.timeIntervalSince1970 - Self.keepsFor))
+        // Not in the way of the launch.
+        queue.async {
+            self.migrate()
+            self.execute("DELETE FROM visits WHERE date < ?", .real(Date.now.timeIntervalSince1970 - Self.keepsFor))
+            if sqlite3_changes(self.db) > 0 { self.rebuildPages() }
+        }
     }
 
     deinit { sqlite3_close_v2(db) }
@@ -40,32 +51,71 @@ nonisolated final class History: @unchecked Sendable {
     /// Pages that can't be opened again, such as plain HTTP ones, aren't kept; nor are user names
     /// and passwords in addresses.
     func record(_ url: URL, title: String, at date: Date = .now) {
-        guard let address = SavedTab.address(url) else { return }
+        guard let address = SavedTab.address(url)?.absoluteString else { return }
         queue.async {
-            self.execute(
-                "INSERT INTO visits (url, title, date) VALUES (?, ?, ?)",
-                .text(address.absoluteString), .text(title), .real(date.timeIntervalSince1970))
+            self.transaction {
+                $0.execute("INSERT INTO visits (url, title, date) VALUES (?, ?, ?)", .text(address), .text(title), .real(date.timeIntervalSince1970))
+                $0.execute(
+                    """
+                    INSERT INTO pages (url, title, visits, last) VALUES (?1, ?2, 1, ?3)
+                    ON CONFLICT (url) DO UPDATE SET visits = visits + 1, last = MAX(last, ?3),
+                        title = CASE WHEN ?2 = '' THEN title ELSE ?2 END
+                    """, .text(address), .text(title), .real(date.timeIntervalSince1970))
+            }
         }
     }
 
     /// The title of the page's latest visit, which a page often has only once it has loaded.
     func setTitle(_ title: String, of url: URL) {
-        guard !title.isEmpty, let address = SavedTab.address(url) else { return }
+        guard !title.isEmpty, let address = SavedTab.address(url)?.absoluteString else { return }
         queue.async {
-            self.execute(
-                "UPDATE visits SET title = ? WHERE id = (SELECT MAX(id) FROM visits WHERE url = ?)",
-                .text(title), .text(address.absoluteString))
+            self.transaction {
+                $0.execute("UPDATE visits SET title = ? WHERE id = (SELECT MAX(id) FROM visits WHERE url = ?)", .text(title), .text(address))
+                $0.execute("UPDATE pages SET title = ? WHERE url = ?", .text(title), .text(address))
+            }
         }
     }
 
     /// Every visit to the page.
     func remove(_ url: URL) async {
-        await run { $0.execute("DELETE FROM visits WHERE url = ?", .text(url.absoluteString)) }
+        await run { history in
+            history.transaction {
+                $0.execute("DELETE FROM visits WHERE url = ?", .text(url.absoluteString))
+                $0.execute("DELETE FROM pages WHERE url = ?", .text(url.absoluteString))
+            }
+            history.erase()
+        }
     }
 
     /// - Parameter date: `.distantPast` for everything.
     func remove(since date: Date) async {
-        await run { $0.execute("DELETE FROM visits WHERE date >= ?", .real(date.timeIntervalSince1970)) }
+        await run { history in
+            history.transaction {
+                $0.execute("DELETE FROM visits WHERE date >= ?", .real(date.timeIntervalSince1970))
+                $0.rebuildPages()
+            }
+            history.erase()
+        }
+    }
+
+    /// What was removed is overwritten as it goes (`secure_delete`), but the log of changes keeps
+    /// copies of the pages as they were until it is folded back in and emptied.
+    private func erase() {
+        sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
+    }
+
+    private func rebuildPages() {
+        // With MAX the only one of its kind, SQLite takes the title from the latest visit.
+        execute("DELETE FROM pages")
+        execute("INSERT INTO pages (url, title, visits, last) SELECT url, title, COUNT(*), MAX(date) FROM visits GROUP BY url")
+    }
+
+    /// `pages` came after the first version, which only had `visits`.
+    private func migrate() {
+        let version = query("PRAGMA user_version") { Int(sqlite3_column_int($0.statement, 0)) }.first ?? 0
+        guard version < 1 else { return }
+        transaction { $0.rebuildPages() }
+        execute("PRAGMA user_version = 1")
     }
 
     // MARK: Reading
@@ -73,21 +123,63 @@ nonisolated final class History: @unchecked Sendable {
     /// Newest first. Matches what the title or the address contains, ignoring case.
     func entries(matching search: String = "", limit: Int = 1000) async -> [HistoryEntry] {
         await run { history in
-            let pattern = "%" + search.trimmingCharacters(in: .whitespaces)
-                .replacing("\\", with: "\\\\").replacing("%", with: "\\%").replacing("_", with: "\\_") + "%"
-            // With MAX, SQLite takes the title from the row that has the latest date.
+            let search = search.trimmingCharacters(in: .whitespaces)
+            // Without a search, only the latest visits need grouping: enough for the list, using the index.
+            let source = search.isEmpty ? "(SELECT * FROM visits ORDER BY date DESC LIMIT ?3)" : "visits"
             return history.query(
                 """
-                SELECT url, title, MAX(date) FROM visits
+                SELECT url, title, MAX(date) FROM \(source)
                 WHERE url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\'
                 GROUP BY url, date(date, 'unixepoch', 'localtime')
                 ORDER BY MAX(date) DESC LIMIT ?2
-                """, .text(pattern), .int(limit)
-            ) { row in
-                guard let url = row.text(0).flatMap(URL.init(string:)) else { return nil }
-                return HistoryEntry(url: url, title: row.text(1) ?? "", date: Date(timeIntervalSince1970: row.real(2)))
-            }
+                """, [.text("%" + Self.escaped(search) + "%"), .int(limit), .int(limit * 20)], row: Self.entry)
         }
+    }
+
+    /// Pages for the address field, best first: those whose site starts with what was typed, then
+    /// those visited most, recent visits counting for more. Each word typed must be in the title or
+    /// the address. Empty if a newer search came before this one could start.
+    func suggestions(for text: String, limit: Int = 5) async -> [HistoryEntry] {
+        let words = text.split(whereSeparator: \.isWhitespace).prefix(5).map { Self.escaped(String($0)) }
+        guard !words.isEmpty else { return [] }
+        let request = latestSuggestions.withLock { latest in
+            latest += 1
+            return latest
+        }
+        return await run { history in
+            guard history.latestSuggestions.withLock({ $0 }) == request else { return [] }
+            let now = Date.now.timeIntervalSince1970, day = 24.0 * 60 * 60
+            var values: [Value] = [
+                .text("https://\(words[0])%"), .text("https://www.\(words[0])%"),
+                .real(now - 4 * day), .real(now - 14 * day), .real(now - 90 * day), .int(limit),
+            ]
+            var conditions: [String] = []
+            for word in words {
+                values.append(.text("%\(word)%"))
+                let position = values.count
+                conditions.append("(url LIKE ?\(position) ESCAPE '\\' OR title LIKE ?\(position) ESCAPE '\\')")
+            }
+            return history.query(
+                """
+                SELECT url, title, last FROM pages
+                WHERE \(conditions.joined(separator: " AND "))
+                ORDER BY (url LIKE ?1 ESCAPE '\\' OR url LIKE ?2 ESCAPE '\\') DESC,
+                    visits * (CASE WHEN last > ?3 THEN 4 WHEN last > ?4 THEN 2 WHEN last > ?5 THEN 1 ELSE 0.3 END) DESC,
+                    last DESC
+                LIMIT ?6
+                """, values, row: Self.entry)
+        }
+    }
+
+    /// Only an address that could have been recorded: the file is checked like anything from outside.
+    private static func entry(_ row: Row) -> HistoryEntry? {
+        guard let url = row.text(0).flatMap(URL.init(string:)), SavedTab.address(url) == url else { return nil }
+        return HistoryEntry(url: url, title: row.text(1) ?? "", date: Date(timeIntervalSince1970: row.real(2)))
+    }
+
+    /// For a `LIKE` pattern, in which `%` and `_` would otherwise match anything.
+    private static func escaped(_ text: String) -> String {
+        text.replacing("\\", with: "\\\\").replacing("%", with: "\\%").replacing("_", with: "\\_")
     }
 
     // MARK: SQLite
@@ -100,11 +192,15 @@ nonisolated final class History: @unchecked Sendable {
         } else {
             path = ":memory:"
         }
+        // NORMAL is safe with WAL, and doesn't wait for the disk on every visit.
         let schema = """
             PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL, date REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS visits_url ON visits (url);
             CREATE INDEX IF NOT EXISTS visits_date ON visits (date);
+            CREATE TABLE IF NOT EXISTS pages (url TEXT PRIMARY KEY, title TEXT NOT NULL, visits INTEGER NOT NULL, last REAL NOT NULL) WITHOUT ROWID;
             """
         for attempt in 0..<2 {
             var db: OpaquePointer?
@@ -136,6 +232,12 @@ nonisolated final class History: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: work(self)) }
         }
+    }
+
+    private func transaction(_ work: (History) -> Void) {
+        sqlite3_exec(db, "BEGIN", nil, nil, nil)
+        work(self)
+        sqlite3_exec(db, "COMMIT", nil, nil, nil)
     }
 
     private func execute(_ sql: String, _ values: Value...) {

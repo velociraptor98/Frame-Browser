@@ -19,6 +19,10 @@ final class TabDelegate: NSObject {
     private var loadingIsUsers = false
     /// The clean address of a link the user clicked, which the page is asked to load in its place.
     private var reissuedForUser: URL?
+    /// Frame is loading a tab's page from last time because the tab was shown, not because the user asked.
+    private var isRestoring = false
+
+    func nextLoadIsRestored() { isRestoring = true }
 
     /// The user asked for a page, so it gets to show dialogs and ask about downloads again.
     func userNavigated() {
@@ -88,7 +92,10 @@ extension TabDelegate: WKNavigationDelegate {
     /// link in the page itself. Not a frame's link, nor a script's click, which comes without a
     /// mouse button, nor anything the page does later by itself.
     private func isUsers(_ action: WKNavigationAction, from source: WKFrameInfo?) -> Bool {
-        guard let source else { return true }
+        guard let source else {
+            defer { isRestoring = false }
+            return !isRestoring
+        }
         if let reissued = reissuedForUser, action.request.url == reissued {
             reissuedForUser = nil
             return true

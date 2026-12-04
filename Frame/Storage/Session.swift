@@ -23,6 +23,23 @@ nonisolated struct Session: Codable, Equatable, Sendable {
         var selected: Int?
         /// Splits, by position in `tabs`.
         var pairs: [Pair] = []
+
+        /// Without tabs whose address couldn't have been kept, such as `javascript:` or `file:` ones:
+        /// the file is checked like anything from outside.
+        func valid() -> Section {
+            var positions: [Int: Int] = [:]
+            var kept: [Tab] = []
+            for (index, tab) in tabs.enumerated() where SavedTab.address(tab.url) == tab.url {
+                positions[index] = kept.count
+                kept.append(tab)
+            }
+            return Section(
+                tabs: kept, selected: selected.flatMap { positions[$0] },
+                pairs: pairs.compactMap { pair in
+                    guard let leading = positions[pair.leading], let trailing = positions[pair.trailing] else { return nil }
+                    return Pair(leading: leading, trailing: trailing)
+                })
+        }
     }
 
     struct Window: Codable, Equatable, Sendable {
@@ -61,6 +78,8 @@ final class SessionStore {
     /// Once Frame is quitting, the windows closing mustn't take their tabs off the list.
     private var isQuitting = false
     private var write: Task<Void, Never>?
+    /// What was written last, which needn't be again.
+    private var written: Session?
     /// PNGs of the tabs' icons, made once for each icon.
     private var icons: [BrowserTab.ID: (image: CGImage, data: Data?)] = [:]
 
@@ -117,10 +136,21 @@ final class SessionStore {
         return Session(windows: open + pending)
     }
 
-    /// Reads the windows' tabs, and writes again when any of what was read changes.
+    /// Writes again when tabs open, close, move or go to another address. Not when only a title
+    /// changes, as some pages keep doing: titles go with the next change, and when Frame quits.
     private func track() {
-        withObservationTracking { _ = current() } onChange: { [weak self] in
+        withObservationTracking { observeLayout() } onChange: { [weak self] in
             Task { @MainActor in self?.changed() }
+        }
+    }
+
+    private func observeLayout() {
+        for browser in windows.compactMap(\.browser) {
+            _ = browser.currentSection
+            for section in browser.sections {
+                _ = (section.selectedTab, section.pairs)
+                for tab in section.tabs { _ = (tab.url, tab.loadError) }
+            }
         }
     }
 
@@ -140,6 +170,8 @@ final class SessionStore {
         let session = AppSettings.restoresTabs(in: defaults) ? current() : Session()
         let open = Set(windows.flatMap { $0.browser?.sections.flatMap(\.tabs).map(\.id) ?? [] })
         icons = icons.filter { open.contains($0.key) }
+        guard session != written else { return }
+        written = session
         Self.write(session, to: file)
     }
 

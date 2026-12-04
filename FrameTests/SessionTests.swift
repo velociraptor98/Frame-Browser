@@ -87,6 +87,18 @@ struct SessionTests {
         #expect(browser.sections[2].tabs.map(\.displayTitle) == ["C", "D", "E"])
     }
 
+    /// Anything that can write the file could put any address in it.
+    @Test func onlyAddressesThatCouldHaveBeenKeptAreRestored() {
+        var window = window
+        window.sections[2].tabs[0].url = URL(string: "javascript:alert(1)")!
+        window.sections[2].tabs[1].url = URL(string: "file:///etc/passwd")!
+        let browser = BrowserModel()
+        browser.restore(window)
+        #expect(browser.sections[2].tabs.map(\.displayTitle) == ["E"])
+        #expect(browser.sections[2].pairs.isEmpty)
+        #expect(browser.selectedTab.displayTitle == "E")
+    }
+
     @Test func iconsAreKept() throws {
         var window = window
         window.sections[0].tabs[0].icon = SavedIcon.data(try icon())

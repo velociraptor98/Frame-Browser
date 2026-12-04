@@ -249,7 +249,7 @@ final class BrowserModel {
     /// Opens the tabs of a window from last time, in place of the start page. They load once shown.
     func restore(_ window: Session.Window) {
         let blank = sections.flatMap(\.tabs)
-        for (section, saved) in zip(sections, window.sections) where !saved.tabs.isEmpty {
+        for (section, saved) in zip(sections, window.sections.map { $0.valid() }) where !saved.tabs.isEmpty {
             let tabs = saved.tabs.map { saved in
                 let tab = makeTab()
                 tab.restore(saved.url, title: saved.title, icon: saved.icon.flatMap(FaviconLoader.decode))

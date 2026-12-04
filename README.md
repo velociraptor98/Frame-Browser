@@ -18,6 +18,7 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 - [x] Vertical tab rail, with the page's title in a card on hover
 - [x] Toolbar that comes down at the top edge or with ⌘L: back, forward, address, reload, blocking
 - [x] Address bar that tells addresses from searches; DuckDuckGo, Google, Kagi or a custom engine
+- [x] Pages from history suggested as you type in the address bar, sites that start with what you typed first; ↑ ↓ to choose
 - [x] Four sections of tabs (Personal, Work, Reading, Side project), ⌘1–⌘4, with a list of a section's tabs on ⇧⌘\
 - [x] Drag a tab onto a section's dot to move it there
 - [x] Saved tabs for each section, on its start page (⌘D)

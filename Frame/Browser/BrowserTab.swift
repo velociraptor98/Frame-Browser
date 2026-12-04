@@ -46,6 +46,12 @@ final class BrowserTab: Identifiable {
     @ObservationIgnored private var committedURL: URL?
     /// The page on screen as history has it, which moves on within a page that changes its address.
     @ObservationIgnored private var visitedURL: URL?
+    @ObservationIgnored private var visitedAt = Date.distantPast
+    @ObservationIgnored private var titleWrite: Task<Void, Never>?
+    /// A title waiting to settle before it is written.
+    @ObservationIgnored private var unwrittenTitle: (url: URL, title: String)?
+    /// A view the page moved to by itself, kept once it has stayed a moment.
+    @ObservationIgnored private var pendingVisit: Task<Void, Never>?
     /// Opened by a page, which can write into it before anything is loaded.
     @ObservationIgnored private let isPopup: Bool
 
@@ -174,7 +180,10 @@ final class BrowserTab: Identifiable {
 
     /// The tab is on screen. A page from last time loads now.
     func loadIfRestored() {
-        if let restored { load(restored) }
+        guard let restored else { return }
+        // It loads by being shown, which isn't asking for it: if it turns out to be a file, the user is asked.
+        delegate.nextLoadIsRestored()
+        load(restored)
     }
 
     func open(_ action: AddressAction) {
@@ -257,6 +266,8 @@ final class BrowserTab: Identifiable {
         pageView?.removeFromSuperview()
         pageView = nil
         faviconTask?.cancel()
+        writeTitle()
+        pendingVisit?.cancel()
         observations.forEach { $0.invalidate() }
         observations = []
         HidingScript.remove(from: webView.configuration.userContentController)
@@ -319,17 +330,51 @@ final class BrowserTab: Identifiable {
     /// The page changed its address itself (`history.pushState`), as many apps do for each view.
     func pageDidChangeWithinDocument() {
         // Only within the site on screen: WebKit's address may be that of a page still loading.
-        visited(PagePolicy.shownURL(reported: webView?.url, committed: committedURL), title: title)
+        guard let url = PagePolicy.shownURL(reported: webView?.url, committed: committedURL), url != visitedURL else { return }
+        // Kept once it has stayed a second: a page could change its address over and over, by script.
+        visited(url, title: nil)
+        pendingVisit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled, visitedURL == url else { return }
+            context?.history?.record(url, title: title) // the view's own by now, as a rule
+        }
     }
 
-    private func visited(_ url: URL?, title: String) {
+    /// Titles from now on are this page's.
+    /// - Parameter title: `nil` to leave it to whoever records it.
+    private func visited(_ url: URL?, title: String?) {
+        writeTitle() // the page being left keeps its last one
         visitedURL = url
-        if let url { context?.history?.record(url, title: title) }
+        visitedAt = .now
+        pendingVisit?.cancel()
+        if let url, let title { context?.history?.record(url, title: title) }
+    }
+
+    /// Written once it settles, and only in a visit's first minute: some pages keep changing their
+    /// title, with a count of unread messages or a ticker, and history would be written all the time.
+    private func titleDidChange() {
+        // WebKit empties it as the next page starts loading, which mustn't take the place of the real one.
+        guard let url = visitedURL, !title.isEmpty, Date.now.timeIntervalSince(visitedAt) < 60 else { return }
+        unwrittenTitle = (url, title)
+        titleWrite?.cancel()
+        titleWrite = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.writeTitle() }
+        }
+    }
+
+    private func writeTitle() {
+        titleWrite?.cancel()
+        if let (url, title) = unwrittenTitle { context?.history?.setTitle(title, of: url) }
+        unwrittenTitle = nil
     }
 
     func pageDidFinish() {
         finding.pageDidFinish()
-        if let visitedURL { context?.history?.setTitle(title, of: visitedURL) } // in case it didn't change
+        if let visitedURL { // at once, and in case it didn't change
+            unwrittenTitle = (visitedURL, title)
+            writeTitle()
+        }
         guard let page = webView?.url, page.asciiHost != nil, let session = context?.icons else { return }
         faviconTask?.cancel()
         faviconTask = Task { [weak self] in
@@ -357,7 +402,7 @@ final class BrowserTab: Identifiable {
         }
         watch(\.title) { tab, webView in
             tab.title = webView.title ?? ""
-            if let url = tab.visitedURL { tab.context?.history?.setTitle(tab.title, of: url) }
+            tab.titleDidChange()
         }
         watch(\.url) { tab, _ in tab.updateURL() }
         watch(\.isLoading) { tab, webView in

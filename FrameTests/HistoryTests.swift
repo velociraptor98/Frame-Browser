@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 import WebKit
 @testable import Frame
@@ -80,6 +81,110 @@ struct HistoryTests {
         #expect(await history.entries().count == 1)
     }
 
+    // MARK: On disk
+
+    private func bytes(of file: URL) -> Data {
+        ["", "-wal", "-shm"].reduce(into: Data()) { all, suffix in
+            all += (try? Data(contentsOf: URL(fileURLWithPath: file.path() + suffix))) ?? Data()
+        }
+    }
+
+    /// Removed means gone from the disk, not only from the list: SQLite would otherwise leave the
+    /// old rows in free space and in its log.
+    @Test func removedPagesLeaveNothingOnDisk() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).sqlite")
+        let history = History(file: file)
+        let marker = "secret-\(UUID().uuidString.prefix(8))"
+        history.record(URL(string: "https://\(marker).example/")!, title: "Secret \(marker)")
+        history.record(page, title: "Kept")
+        _ = await history.entries()
+        #expect(bytes(of: file).range(of: Data(marker.utf8)) != nil)
+        await history.remove(URL(string: "https://\(marker).example/")!)
+        #expect(bytes(of: file).range(of: Data(marker.utf8)) == nil)
+
+        history.record(other, title: marker)
+        _ = await history.entries()
+        await history.remove(since: .distantPast)
+        #expect(bytes(of: file).range(of: Data(marker.utf8)) == nil)
+    }
+
+    /// Written by the first version, which had no `pages`.
+    @Test func anEarlierFileIsBroughtUpToDate() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).sqlite")
+        var db: OpaquePointer?
+        try #require(sqlite3_open(file.path(), &db) == SQLITE_OK)
+        sqlite3_exec(db, """
+            CREATE TABLE visits (id INTEGER PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL, date REAL NOT NULL);
+            INSERT INTO visits (url, title, date) VALUES ('https://github.com/', 'GitHub', \(now.timeIntervalSince1970));
+            """, nil, nil, nil)
+        sqlite3_close(db)
+        #expect(await History(file: file).suggestions(for: "git").map(\.title) == ["GitHub"])
+    }
+
+    /// Anything that can write the file could put any address in it.
+    @Test func onlyAddressesThatCouldHaveBeenKeptAreOffered() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).sqlite")
+        _ = await History(file: file).entries() // creates it
+        var db: OpaquePointer?
+        try #require(sqlite3_open(file.path(), &db) == SQLITE_OK)
+        sqlite3_exec(db, """
+            INSERT INTO visits (url, title, date) VALUES ('javascript:alert(1)', 'Bank', \(now.timeIntervalSince1970));
+            INSERT INTO pages (url, title, visits, last) VALUES ('javascript:alert(1)', 'Bank', 1, \(now.timeIntervalSince1970));
+            INSERT INTO pages (url, title, visits, last) VALUES ('file:///etc/passwd', 'Bank', 1, \(now.timeIntervalSince1970));
+            """, nil, nil, nil)
+        sqlite3_close(db)
+        let history = History(file: file)
+        #expect(await history.entries().isEmpty)
+        #expect(await history.suggestions(for: "bank").isEmpty)
+    }
+
+    // MARK: Suggestions
+
+    @Test func suggestsSitesThatStartWithWhatIsTyped() async {
+        let history = History(file: nil)
+        let day = 24.0 * 60 * 60
+        // Visited more, but only mentions it.
+        for hour in 0..<5 { history.record(URL(string: "https://news.example/about-github")!, title: "News", at: now.addingTimeInterval(-Double(hour) * 3600)) }
+        history.record(URL(string: "https://www.github.com/apple/swift")!, title: "Swift", at: now.addingTimeInterval(-30 * day))
+        history.record(URL(string: "https://github.com/")!, title: "GitHub", at: now.addingTimeInterval(-day))
+        history.record(URL(string: "https://github.com/")!, title: "GitHub", at: now)
+        let urls = await history.suggestions(for: "git").map(\.url.absoluteString)
+        #expect(urls == ["https://github.com/", "https://www.github.com/apple/swift", "https://news.example/about-github"])
+    }
+
+    @Test func recentVisitsCountForMore() async {
+        let history = History(file: nil)
+        let day = 24.0 * 60 * 60
+        for days in 100..<106 { history.record(URL(string: "https://example.com/old")!, title: "Docs old", at: now.addingTimeInterval(-Double(days) * day)) }
+        history.record(URL(string: "https://example.com/new")!, title: "Docs new", at: now)
+        #expect(await history.suggestions(for: "docs").map(\.title) == ["Docs new", "Docs old"]) // 4 against 6 × 0.3
+    }
+
+    @Test func everyWordMustMatch() async {
+        let history = History(file: nil)
+        history.record(URL(string: "https://swift.org/documentation")!, title: "Documentation")
+        history.record(URL(string: "https://swift.org/blog")!, title: "Blog")
+        #expect(await history.suggestions(for: "swift docu").map(\.title) == ["Documentation"])
+        #expect(await history.suggestions(for: "   ").isEmpty)
+        #expect(await history.suggestions(for: "100%").isEmpty)
+    }
+
+    @Test func theTypedAddressIsntSuggestedTwice() {
+        let entries = ["https://www.github.com/", "https://github.com/apple", "https://GitHub.com"].map {
+            HistoryEntry(url: URL(string: $0)!, title: "", date: now)
+        }
+        let rows = Suggestion.list(for: .visit(URL(string: "https://github.com")!), pages: entries)
+        #expect(rows.map(\.action.url.absoluteString) == ["https://github.com", "https://github.com/apple"])
+        // A search keeps them all.
+        let search = AddressAction.search(URL(string: "https://duckduckgo.com/?q=github")!, query: "github")
+        #expect(Suggestion.list(for: search, pages: entries).count == 4)
+    }
+
+    @Test func addressesAreShownWithoutTheirScheme() {
+        #expect(Suggestion.shown(URL(string: "https://www.github.com/")!) == "github.com")
+        #expect(Suggestion.shown(URL(string: "https://example.com:8443/a/b?c=d#e")!) == "example.com:8443/a/b?c=d#e")
+    }
+
     // MARK: Tabs
 
     @MainActor
@@ -103,10 +208,14 @@ struct HistoryTests {
         _ = try await tab.webView?.callAsyncJavaScript(
             "history.pushState({}, '', '/view'); document.title = 'View'", arguments: [:], in: nil, contentWorld: .page)
         for _ in 0..<200 where tab.title != "View" { try await Task.sleep(for: .milliseconds(25)) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(1300)) // a view is kept once it has stayed a second
+        // A page that changes its address over and over adds only where it stops.
+        _ = try await tab.webView?.callAsyncJavaScript(
+            "for (let i = 0; i < 50; i++) history.pushState({}, '', '/spam' + i)", arguments: [:], in: nil, contentWorld: .page)
+        try await Task.sleep(for: .milliseconds(1300))
         let entries = await history.entries()
-        #expect(entries.map(\.url.absoluteString) == ["https://example.org/view", "https://example.org/b", "https://example.com/a"])
-        #expect(entries.map(\.title) == ["View", "Second", "First"], "\(entries)")
+        #expect(entries.map { $0.url.path() } == ["/spam49", "/view", "/b", "/a"])
+        #expect(entries.map(\.title) == ["View", "View", "Second", "First"], "\(entries)")
         tab.shutDown()
     }
 
