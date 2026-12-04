@@ -46,6 +46,19 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 **Not yet**
 - [ ] Per-site permissions (camera, microphone, location are denied for now)
 
+## Alpha builds
+
+`scripts/make-dmg.sh` builds Frame in Release and puts a disk image in `build/`, named with the version and a build number that goes up with every commit. With a Developer ID Application certificate in the keychain and a notarytool profile named `frame-notary`, the image is signed and notarized as well.
+
+### Opening an alpha build
+
+Open the disk image and drag Frame onto Applications. Until builds are notarized, macOS says it can't check Frame for malicious software the first time it opens. To open it anyway:
+
+1. Open Frame once and click Done.
+2. In System Settings → Privacy & Security, scroll down to "Frame was blocked" and click Open Anyway.
+
+Frame needs macOS 15.4 or later.
+
 ## Benchmarks
 
 Measured on 2 December 2026: Apple M5, 24 GB, macOS 27.2.1, Frame Release build. Bold is best.
