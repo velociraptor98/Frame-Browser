@@ -13,14 +13,17 @@ final class BrowsingContext {
     let icons = IconSession()
     /// Normal windows keep theirs when everything is cleared, as files may still be on their way.
     let downloads: DownloadList
+    /// `nil` in a private window, which keeps none.
+    let history: History?
     private let preparation: Task<Void, Never>?
 
     /// - Parameter preparation: what pages wait for before they load.
     init(
         isPrivate: Bool, dataStore: WKWebsiteDataStore, exceptions: SiteExceptions, downloads: DownloadList,
-        preparation: Task<Void, Never>? = nil
+        history: History? = nil, preparation: Task<Void, Never>? = nil
     ) {
         self.isPrivate = isPrivate
+        self.history = isPrivate ? nil : history
         self.downloads = downloads
         self.dataStore = dataStore
         self.exceptions = exceptions

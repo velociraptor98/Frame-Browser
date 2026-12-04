@@ -105,6 +105,21 @@ final class TabSection: Identifiable {
         selectedTab = partner ?? opener ?? (tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)])
     }
 
+    /// Its tabs from last time. Pairs that don't fit, such as a tab in two, are left apart.
+    func restore(_ restored: [BrowserTab], selected: Int?, pairs restoredPairs: [Session.Pair]) {
+        tabs = restored
+        pairs = []
+        for pair in restoredPairs {
+            guard pair.leading != pair.trailing, restored.indices.contains(pair.leading), restored.indices.contains(pair.trailing)
+            else { continue }
+            let (leading, trailing) = (restored[pair.leading], restored[pair.trailing])
+            guard self.pair(of: leading) == nil, self.pair(of: trailing) == nil else { continue }
+            pairs.append(TabPair(leading: leading, trailing: trailing))
+        }
+        normalize()
+        selectedTab = selected.flatMap { restored.indices.contains($0) ? restored[$0] : nil } ?? restored.last
+    }
+
     func replaceTabs(with tab: BrowserTab?) {
         tabs = tab.map { [$0] } ?? []
         pairs = []

@@ -12,6 +12,7 @@ struct BrowserView: View {
     /// On the page, but at title-bar height.
     @State private var isPointerOnPageTop = false
     @State private var isFullScreen = false
+    @Environment(\.openWindow) private var openWindow
 
     init(isPrivate: Bool = false) {
         _window = State(initialValue: WindowModel(isPrivate: isPrivate))
@@ -60,6 +61,12 @@ struct BrowserView: View {
             if isEditing { hover.dismiss() } else { focusPage() }
         }
         .onChange(of: browser.tabs.map(\.id)) { _, open in hover.keepOnly(open) }
+        .sheet(isPresented: Bindable(browser).isShowingHistory) { HistoryView().environment(browser) }
+        .onAppear {
+            // At launch, the first window opens the rest of last time's.
+            guard !browser.isPrivate else { return }
+            for _ in 0..<SessionStore.shared.windowsToOpen() { openWindow(id: FrameApp.browserWindowID) }
+        }
         .onChange(of: isFullScreen) { isPointerAtTop = false }
         .onChange(of: browser.tabListRequest) {
             let section = browser.currentSection
@@ -252,7 +259,12 @@ struct BrowserView: View {
 /// with a web view, so it waits until it is needed.
 private final class WindowModel {
     private let isPrivate: Bool
-    private(set) lazy var browser: BrowserModel = isPrivate ? .makePrivate() : BrowserModel()
+    private(set) lazy var browser: BrowserModel = {
+        if isPrivate { return .makePrivate() }
+        let browser = BrowserModel()
+        SessionStore.shared.adopt(browser) // with its tabs from last time
+        return browser
+    }()
 
     init(isPrivate: Bool) { self.isPrivate = isPrivate }
 }

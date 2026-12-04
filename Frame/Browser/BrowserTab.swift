@@ -41,7 +41,11 @@ final class BrowserTab: Identifiable {
 
     /// What the user asked for in the address bar, until it arrives or something else is loaded.
     private var requested: (url: URL, navigation: WKNavigation?)?
+    /// A page from last time, which loads once the tab is shown.
+    private var restored: URL?
     @ObservationIgnored private var committedURL: URL?
+    /// The page on screen as history has it, which moves on within a page that changes its address.
+    @ObservationIgnored private var visitedURL: URL?
     /// Opened by a page, which can write into it before anything is loaded.
     @ObservationIgnored private let isPopup: Bool
 
@@ -97,7 +101,7 @@ final class BrowserTab: Identifiable {
 
     /// `.none` while the address on display isn't that of the page on screen.
     var security: Security {
-        guard loadError == nil, requested == nil, let url else { return .none }
+        guard loadError == nil, requested == nil, restored == nil, let url else { return .none }
         switch url.scheme?.lowercased() {
         case "https": return hasOnlySecureContent ? .secure : .mixed
         case "http": return .insecure // shouldn't be possible, but never show a page like this as safe
@@ -159,6 +163,20 @@ final class BrowserTab: Identifiable {
 
     // MARK: Actions
 
+    /// Shows a page from last time, with its title and icon, without loading it yet.
+    func restore(_ url: URL, title: String, icon: CGImage?) {
+        restored = url
+        self.title = title
+        favicon = icon
+        faviconHost = icon == nil ? nil : url.asciiHost
+        updateURL()
+    }
+
+    /// The tab is on screen. A page from last time loads now.
+    func loadIfRestored() {
+        if let restored { load(restored) }
+    }
+
     func open(_ action: AddressAction) {
         loadError = nil
         load(action.url)
@@ -166,6 +184,7 @@ final class BrowserTab: Identifiable {
 
     private func load(_ url: URL) {
         guard let webView else { return }
+        restored = nil
         // Before it is shown, so the address field never has the tracking parameters.
         let url = isBlockingOff(for: url) ? url : LinkCleaner.cleaned(url) ?? url
         delegate.userNavigated()
@@ -184,6 +203,7 @@ final class BrowserTab: Identifiable {
     }
 
     func reload() {
+        if let restored { return load(restored) }
         if let error = loadError {
             loadError = nil
             if let url = error.url { load(url) } else { webView?.reload() }
@@ -278,7 +298,7 @@ final class BrowserTab: Identifiable {
 
     private func updateURL() {
         let shown = requested?.url ?? PagePolicy.shownURL(reported: webView?.url, committed: committedURL)
-            ?? (isPopup ? URL(string: "about:blank") : nil)
+            ?? restored ?? (isPopup ? URL(string: "about:blank") : nil)
         if shown != url { url = shown }
     }
 
@@ -286,6 +306,7 @@ final class BrowserTab: Identifiable {
     func pageDidCommit() {
         committedURL = webView?.url
         blocked = BlockedCount()
+        visited(committedURL, title: "") // what the tab has is still the last page's; set once known
         finding.pageDidChange()
         installRules(for: committedURL)
         endRequest()
@@ -295,8 +316,20 @@ final class BrowserTab: Identifiable {
         faviconHost = nil
     }
 
+    /// The page changed its address itself (`history.pushState`), as many apps do for each view.
+    func pageDidChangeWithinDocument() {
+        // Only within the site on screen: WebKit's address may be that of a page still loading.
+        visited(PagePolicy.shownURL(reported: webView?.url, committed: committedURL), title: title)
+    }
+
+    private func visited(_ url: URL?, title: String) {
+        visitedURL = url
+        if let url { context?.history?.record(url, title: title) }
+    }
+
     func pageDidFinish() {
         finding.pageDidFinish()
+        if let visitedURL { context?.history?.setTitle(title, of: visitedURL) } // in case it didn't change
         guard let page = webView?.url, page.asciiHost != nil, let session = context?.icons else { return }
         faviconTask?.cancel()
         faviconTask = Task { [weak self] in
@@ -322,7 +355,10 @@ final class BrowserTab: Identifiable {
                 }
             })
         }
-        watch(\.title) { $0.title = $1.title ?? "" }
+        watch(\.title) { tab, webView in
+            tab.title = webView.title ?? ""
+            if let url = tab.visitedURL { tab.context?.history?.setTitle(tab.title, of: url) }
+        }
         watch(\.url) { tab, _ in tab.updateURL() }
         watch(\.isLoading) { tab, webView in
             tab.isLoading = webView.isLoading

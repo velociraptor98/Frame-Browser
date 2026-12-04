@@ -40,6 +40,13 @@ struct FrameApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Quitting ends downloads that haven't finished, so it asks first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let reply = askToQuit()
+        // The tabs are kept before the windows close.
+        if reply == .terminateNow { SessionStore.shared.quit() }
+        return reply
+    }
+
+    private func askToQuit() -> NSApplication.TerminateReply {
         let count = DownloadList.activeCount
         guard count > 0 else { return .terminateNow }
         let alert = NSAlert()

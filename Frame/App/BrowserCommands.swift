@@ -63,6 +63,8 @@ struct BrowserCommands: Commands {
             Button("Forward") { tab?.goForward() }
                 .keyboardShortcut("]")
             Divider()
+            Button("Show History") { withBrowser { $0.showHistory() } }
+                .keyboardShortcut("y")
             Button("Clear Browsing Data…") { openSettings() }
         }
 

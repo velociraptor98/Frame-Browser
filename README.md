@@ -21,12 +21,14 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 - [x] Four sections of tabs (Personal, Work, Reading, Side project), ⌘1–⌘4, with a list of a section's tabs on ⇧⌘\
 - [x] Drag a tab onto a section's dot to move it there
 - [x] Saved tabs for each section, on its start page (⌘D)
+- [x] Tabs reopen after quitting, in their windows, sections and splits; each page loads when you go to it. Can be turned off in Settings
 - [x] Split view: drag a tab onto the page to show two side by side
 - [x] Next and previous tab with ⇧⌘] ⇧⌘[ or ⌃⇥ ⌃⇧⇥
 - [x] Full-screen video and page elements
 - [x] Web Inspector: right-click a page and choose Inspect Element
 - [x] Find in page (⌘F), with every match highlighted and counted
 - [x] Downloads, listed from the tab rail (⌥⌘L), into the Downloads folder
+- [x] History (⌘Y), by day and searchable, kept for a year; private windows add nothing to it
 
 **Privacy and security**
 - [x] Ad and tracker blocking on by default: EasyList and EasyPrivacy, plus Fanboy's Annoyances in Strict
@@ -34,15 +36,13 @@ A small, private web browser for macOS, built on WebKit, with ads and trackers b
 - [x] The toolbar's shield counts the ads and trackers blocked on the page; its tooltip says how many domains they came from
 - [x] HTTPS only, with no exceptions, local addresses included
 - [x] Private windows (⇧⌘N) that keep nothing once closed
-- [x] Clear browsing data by time range, or one site's data at a time
+- [x] Clear browsing data and history by time range, or one site's data at a time
 - [x] Pop-ups only from a click; a page's run of dialogs can be stopped
 - [x] Links that open another app ask first
 - [x] Only what the user clicks or opens downloads; a page asks for each file it starts itself, and frames can't download. Downloaded files are checked by Gatekeeper before they open
 - [x] Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) taken out of links
 
 **Not yet**
-- [ ] Tabs restored after quitting
-- [ ] History
 - [ ] Per-site permissions (camera, microphone, location are denied for now)
 
 ## Benchmarks

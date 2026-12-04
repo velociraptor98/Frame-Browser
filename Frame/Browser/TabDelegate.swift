@@ -314,6 +314,20 @@ extension TabDelegate {
     }
 }
 
+// MARK: - History
+
+extension TabDelegate {
+    /// WebKit reports a page changing its own address through this, which isn't public. If a later
+    /// macOS no longer calls it, such changes just aren't added to history.
+    /// - Parameter type: 0 a link within the page, 1 `pushState`, 2 `replaceState`, 3 back or forward.
+    @objc(_webView:navigation:didSameDocumentNavigation:)
+    func webView(_ webView: WKWebView, navigation: WKNavigation?, didSameDocumentNavigation type: Int) {
+        // A new view, as a page that changes its address for each one has; not a place within it.
+        guard type == 1 || type == 3 else { return }
+        tab?.pageDidChangeWithinDocument()
+    }
+}
+
 // MARK: - Pop-ups, dialogs, permissions
 
 extension TabDelegate: WKUIDelegate {

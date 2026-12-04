@@ -4,6 +4,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.searchEngine) private var engine = SearchEngine.default
     @AppStorage(SettingsKey.customSearchTemplate) private var customTemplate = ""
     @AppStorage(SettingsKey.blockingLevel) private var blockingLevel = BlockingLevel.default
+    @AppStorage(SettingsKey.restoresTabs) private var restoresTabs = true
     private let blocker = ContentBlocker.shared
     private let profile = BrowsingProfile.shared
     @State private var range = BrowsingProfile.Range.hour
@@ -24,6 +25,16 @@ struct SettingsView: View {
                     Text("Enter an https:// address containing %s. Until then, Frame uses \(SearchEngine.default.name).")
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            Section {
+                Toggle("Reopen tabs from last time", isOn: $restoresTabs)
+                    .onChange(of: restoresTabs) { SessionStore.shared.settingDidChange() }
+            } footer: {
+                Text("When Frame opens, its windows come back with the tabs they had. Pages load when you go to them. Private windows are never kept.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section {
@@ -75,8 +86,8 @@ struct SettingsView: View {
             Button("Clear", role: .destructive) { Task { await profile.clear(range) } }
         } message: {
             Text(range == .everything
-                ? "This removes all cookies, caches and other website data, signs you out of sites, turns blocking back on everywhere and closes all tabs in normal windows. Saved tabs stay."
-                : "This removes cookies, caches and other website data from that time, and may sign you out of sites. Open pages can save data again.")
+                ? "This removes your history, all cookies, caches and other website data, signs you out of sites, turns blocking back on everywhere and closes all tabs in normal windows. Saved tabs stay."
+                : "This removes history, cookies, caches and other website data from that time, and may sign you out of sites. Open pages can save data again.")
         }
         .sheet(isPresented: $isManagingSites) { WebsiteDataView() }
         .formStyle(.grouped)

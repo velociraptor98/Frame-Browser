@@ -20,6 +20,8 @@ final class FrameWebView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateMediaSuspension()
+        // Not during the SwiftUI update that put it on screen.
+        if window != nil { Task { [weak owner] in owner?.loadIfRestored() } }
     }
 
     /// A page out of sight stops its video, which would otherwise go on decoding into WebKit's GPU

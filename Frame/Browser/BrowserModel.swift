@@ -37,6 +37,8 @@ final class BrowserModel {
     private(set) var savedRequest = 0
     /// Bumped to show the list of downloads.
     private(set) var downloadsRequest = 0
+    /// Whether the History list is open.
+    var isShowingHistory = false
 
     /// A window that shares its data with the other normal ones.
     convenience init(profile: BrowsingProfile = .shared, saved: SavedTabs = .shared) {
@@ -201,6 +203,17 @@ final class BrowserModel {
         saved.complete(tab.pageURL, title: tab.title, icon: tab.favicon, in: section)
     }
 
+    /// Opens a page in the tab on display if that is a start page, or else in a new tab.
+    func visit(_ url: URL) {
+        if !selectedTab.isEmpty { newTab() }
+        open(.visit(url))
+    }
+
+    func showHistory() {
+        isEditingAddress = false
+        isShowingHistory = true
+    }
+
     func openInNewTab(_ tab: SavedTab) {
         newTab()
         open(.visit(tab.url))
@@ -210,6 +223,50 @@ final class BrowserModel {
 
     private func save(_ tab: BrowserTab, in section: TabSection) {
         saved.save(tab.pageURL, title: tab.title.isEmpty ? tab.pageURL?.displayHost ?? "" : tab.title, icon: tab.favicon, in: section)
+    }
+
+    // MARK: Last time
+
+    /// The pages open in this window, or `nil` if there are none. Start pages and pages that couldn't
+    /// be opened again, such as plain HTTP ones, are left out.
+    func session(icon: (BrowserTab) -> Data?) -> Session.Window? {
+        guard !isPrivate else { return nil }
+        let kept = sections.map { section in
+            let tabs = section.tabs.compactMap { tab in SavedTab.address(tab.loadError?.url ?? tab.url).map { (tab, $0) } }
+            let position = { (tab: BrowserTab) in tabs.firstIndex { $0.0 === tab } }
+            return Session.Section(
+                tabs: tabs.map { tab, url in Session.Tab(url: url, title: tab.title, icon: icon(tab)) },
+                selected: section.selectedTab.flatMap(position),
+                pairs: section.pairs.compactMap { pair in
+                    guard let leading = position(pair.leading), let trailing = position(pair.trailing) else { return nil }
+                    return Session.Pair(leading: leading, trailing: trailing)
+                })
+        }
+        guard kept.contains(where: { !$0.tabs.isEmpty }) else { return nil }
+        return Session.Window(sections: kept, current: currentSection.number)
+    }
+
+    /// Opens the tabs of a window from last time, in place of the start page. They load once shown.
+    func restore(_ window: Session.Window) {
+        let blank = sections.flatMap(\.tabs)
+        for (section, saved) in zip(sections, window.sections) where !saved.tabs.isEmpty {
+            let tabs = saved.tabs.map { saved in
+                let tab = makeTab()
+                tab.restore(saved.url, title: saved.title, icon: saved.icon.flatMap(FaviconLoader.decode))
+                return tab
+            }
+            section.restore(tabs, selected: saved.selected, pairs: saved.pairs)
+        }
+        let current = sections.indices.contains(window.current - 1) ? sections[window.current - 1] : sections[0]
+        if current.tabs.isEmpty { current.insert(makeTab(), after: nil) }
+        // Only the section on display needs a start page.
+        for section in sections where section !== current && section.tabs.allSatisfy({ tab in blank.contains { $0 === tab } }) {
+            section.replaceTabs(with: nil)
+        }
+        isEditingAddress = false
+        currentSection = current
+        recentSections = [current] + sections.filter { $0 !== current }
+        shutDown(blank.filter { section(of: $0) == nil })
     }
 
     // MARK: Closing

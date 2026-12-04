@@ -40,6 +40,8 @@ final class BrowsingProfile {
     private(set) var isClearing = false
 
     @ObservationIgnored private let defaults: UserDefaults
+    /// The pages visited in normal windows.
+    let history: History
     /// WebKit's default store, where Frame's data was until it got its own.
     @ObservationIgnored private let oldStore: WKWebsiteDataStore
     @ObservationIgnored private let windows = NSHashTable<BrowserModel>.weakObjects()
@@ -49,9 +51,10 @@ final class BrowsingProfile {
     /// - Parameter library: where WebKit keeps the files of its default store.
     init(
         defaults: UserDefaults = .standard, oldStore: @autoclosure () -> WKWebsiteDataStore = .default(),
-        library: URL = .libraryDirectory
+        library: URL = .libraryDirectory, history: History = .shared
     ) {
         self.defaults = defaults
+        self.history = history
         // Before anything uses the store.
         if defaults.bool(forKey: SettingsKey.erasesOldStore) {
             Self.eraseFilesOfDefaultStore(in: library)
@@ -70,7 +73,8 @@ final class BrowsingProfile {
             defaults.set(true, forKey: SettingsKey.hasCarriedOver)
         }
         context = BrowsingContext(
-            isPrivate: false, dataStore: store, exceptions: exceptions, downloads: DownloadList(), preparation: carryOver)
+            isPrivate: false, dataStore: store, exceptions: exceptions, downloads: DownloadList(), history: history,
+            preparation: carryOver)
     }
 
     /// Deletes cleared stores that were still in use, for as long as Frame runs. WebKit can hold on
@@ -106,6 +110,7 @@ final class BrowsingProfile {
         if let duration = range.duration {
             let date = Date(timeIntervalSinceNow: -duration)
             for store in [context.dataStore, oldStore] { await Self.removeData(from: store, since: date) }
+            await history.remove(since: date)
         } else {
             await clearEverything()
         }
@@ -125,8 +130,10 @@ final class BrowsingProfile {
 
         context = BrowsingContext(
             isPrivate: false, dataStore: WKWebsiteDataStore(forIdentifier: storeID), exceptions: SiteExceptions(defaults: defaults),
-            downloads: context.downloads)
+            downloads: context.downloads, history: history)
         for window in windows.allObjects { window.reset(to: context) }
+        await history.remove(since: .distantPast) // once no page is left to add to it
+        if self === Self.shared { SessionStore.shared.forgetPending() }
 
         // At once, whether or not the store can be deleted yet.
         await Self.removeData(from: WKWebsiteDataStore(forIdentifier: oldID), since: .distantPast)
